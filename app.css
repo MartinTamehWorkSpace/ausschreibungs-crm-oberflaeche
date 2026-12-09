@@ -158,6 +158,11 @@ button.chip:hover { color: var(--text); border-color: var(--line-2); }
 /* Liste */
 .thead, .zeile { display: grid; grid-template-columns: 56px minmax(260px, 2.6fr) 150px 112px 112px 112px 104px 150px 160px; gap: 14px; align-items: center; }
 .thead { padding: 8px 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); border-bottom: 1px solid var(--line); }
+.thead .sp { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; cursor: pointer; transition: color .15s; }
+.thead .sp:hover { color: var(--text-2); }
+.thead .sp.an { color: var(--blue); }
+.thead .sp i { font-style: normal; font-size: 11px; opacity: .45; }
+.thead .sp.an i { opacity: 1; }
 .zeile { padding: 9px 10px; border-radius: 11px; cursor: pointer; position: relative; }
 .zeile + .zeile::before { content: ''; position: absolute; left: 10px; right: 10px; top: 0; border-top: 1px solid var(--line); }
 .zeile:hover { background: var(--surface-2); }

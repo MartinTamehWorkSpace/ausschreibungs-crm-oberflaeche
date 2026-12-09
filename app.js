@@ -1,7 +1,50 @@
 "use strict";
 /* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
 
-const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null };
+const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null, sort: null };
+
+/* Spalten der Liste: Name, Sortierwert, erste Richtung beim Klick (-1 höchster zuerst, 1 niedrigster oder A zuerst) */
+const SPALTEN = [
+  ["Score", (a) => a.gesamt, -1],
+  ["Auftrag", (a) => a.titel.toLowerCase(), 1],
+  ["Schwerpunkt", (a) => (a.ausschluss || a.schwerpunkt || "").toLowerCase(), 1],
+  ["Portfolio Fit", (a) => a.fit, -1],
+  ["Umsetzung", (a) => a.umsetzung, -1],
+  ["Volumen", (a) => a.volumen || null, -1],
+  ["Frist", (a) => a.frist || null, 1],
+  ["Plattform", (a) => (a.plattform || "").toLowerCase(), 1],
+  ["Stufe", (a) => PIPE.indexOf(a.stufe), 1],
+];
+
+function sortiert(liste) {
+  if (!S.sort) return liste;
+  const [, wert] = SPALTEN[S.sort.spalte];
+  const r = S.sort.richtung;
+  // Leere Werte stehen immer unten, gleiche Werte nach Score
+  return [...liste].sort((x, y) => {
+    const p = wert(x), q = wert(y);
+    if (p == null || p === "") return q == null || q === "" ? y.gesamt - x.gesamt : 1;
+    if (q == null || q === "") return -1;
+    const v = typeof p === "string" ? p.localeCompare(q, "de") : p - q;
+    return v ? v * r : y.gesamt - x.gesamt;
+  });
+}
+
+function kopf() {
+  $("thead").replaceChildren(...SPALTEN.map(([name, , erst], i) => {
+    const an = S.sort && S.sort.spalte === i;
+    const pfeil = an ? (S.sort.richtung === -1 ? "↓" : "↑") : "↕";
+    const hinweis = an ? (S.sort.richtung === erst ? "nochmal klicken: umgekehrt" : "nochmal klicken: Standard") : "klicken zum Sortieren";
+    return h("button", { class: "sp" + (an ? " an" : ""), type: "button", role: "columnheader", title: name + ": " + hinweis,
+      "aria-sort": an ? (S.sort.richtung === -1 ? "descending" : "ascending") : "none",
+      onclick: () => {
+        // 1. Klick erste Richtung, 2. Klick umgekehrt, 3. Klick zurück zur Standardreihenfolge
+        S.sort = !an ? { spalte: i, richtung: erst } : S.sort.richtung === erst ? { spalte: i, richtung: -erst } : null;
+        S.limit = 80;
+        zeichnen();
+      } }, name, h("i", {}, pfeil));
+  }));
+}
 const SVG = "http://www.w3.org/2000/svg";
 const AKTIV = ["vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet"];
 const GEWONNEN = ["projekt", "umsetzung", "uebergeben"];
@@ -141,7 +184,8 @@ function zeichnen() {
   const pf = !S.stufe && S.tab === "plattformen";
   $("thead").hidden = pf;
   if (pf) return plattformen();
-  const liste = gefiltert();
+  kopf();
+  const liste = sortiert(gefiltert());
   const mehr = liste.length > S.limit ? h("button", { class: "mehr", type: "button", onclick: () => { S.limit += 120; zeichnen(); } },
     "Weitere " + Math.min(120, liste.length - S.limit) + " von " + (liste.length - S.limit) + " anzeigen") : [];
   $("liste").replaceChildren(...liste.slice(0, S.limit).map(zeile), ...[mehr].flat());
