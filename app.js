@@ -36,7 +36,7 @@ function kopf() {
     const an = S.sort && S.sort.spalte === i;
     const pfeil = an ? (S.sort.richtung === -1 ? "↓" : "↑") : "↕";
     const hinweis = an ? (S.sort.richtung === erst ? "nochmal klicken: umgekehrt" : "nochmal klicken: Standard") : "klicken zum Sortieren";
-    return h("button", { class: "sp" + (an ? " an" : ""), type: "button", role: "columnheader", title: name + ": " + hinweis,
+    return h("button", { class: "sp" + (an ? " an" : "") + (name === "Volumen" ? " geld" : ""), type: "button", role: "columnheader", title: name + ": " + hinweis,
       "aria-sort": an ? (S.sort.richtung === -1 ? "descending" : "ascending") : "none",
       onclick: () => {
         // 1. Klick erste Richtung, 2. Klick umgekehrt, 3. Klick zurück zur Standardreihenfolge
@@ -72,6 +72,7 @@ function h(tag, attrs, ...kinder) {
   return el;
 }
 
+// Beträge tragen die Klasse „geld“: Mitarbeiter sehen sie nicht, der Server liefert sie ihnen gar nicht erst
 const euro = (n) => n == null ? "offen" : new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 }).format(n) + " €";
 const kurzEuro = (n) => n >= 1e6 ? (n / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
   : n >= 1000 ? Math.round(n / 1000).toLocaleString("de-DE") + " Tsd. €" : euro(n);
@@ -82,8 +83,77 @@ async function api(pfad, daten) {
   const opt = daten ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten) } : {};
   const r = await fetch(pfad, opt);
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && S.netz && !pfad.startsWith("/api/v1/anmelden")) { anmelden(); throw new Error("Bitte anmelden"); }
   if (!r.ok) throw new Error(j.fehler || "Fehler " + r.status);
   return j;
+}
+// Aufgaben für den Mac (Netz): kurze Rückmeldung statt Ergebnis
+const wartet = (r, was) => r.wartet ? (toast(r.mac ? was + ": Der Mac erledigt das in 1 bis 3 Minuten." : was + ": Wartet, bis der Mac wieder an ist."), abrufStatus(), true) : false;
+
+/* ---------- Konten (nur im Netz) ---------- */
+function fensterZeigen(...inhalt) {
+  let o = $("login");
+  if (!o) { o = h("div", { id: "login", class: "login" }); document.body.append(o); }
+  o.replaceChildren(h("div", { class: "loginbox" }, h("div", { class: "brand" }, h("span", { class: "mark" }), h("span", { class: "app" }, "AUSSCHREIBUNGS CRM")), ...inhalt));
+  return o;
+}
+function anmelden() {
+  if ($("login")) return;
+  const mail = h("input", { type: "email", autocomplete: "username", placeholder: "Mail", required: true });
+  const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Passwort", required: true });
+  const f = h("p", { class: "hinweis" });
+  fensterZeigen(h("form", { onsubmit: async (e) => {
+    e.preventDefault(); f.textContent = "";
+    try { await api("/api/v1/anmelden", { mail: mail.value, passwort: pw.value }); location.reload(); } catch (err) { f.textContent = err.message; }
+  } }, mail, pw, f, h("button", { class: "btn", type: "submit" }, "Anmelden")));
+  setTimeout(() => mail.focus(), 50);
+}
+function passwortFestlegen(token) {
+  const pw = h("input", { type: "password", autocomplete: "new-password", placeholder: "Neues Passwort, mindestens 12 Zeichen", minlength: "12", required: true });
+  const f = h("p", { class: "hinweis" }, "Willkommen. Lege dein Passwort fest.");
+  fensterZeigen(h("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    try { await api("/api/v1/einladung", { token, passwort: pw.value }); location.replace("/"); } catch (err) { f.textContent = err.message; }
+  } }, pw, f, h("button", { class: "btn", type: "submit" }, "Passwort speichern")));
+}
+async function team() {
+  const liste = await api("/api/v1/nutzer").catch((e) => (toast(e.message), null));
+  if (!liste) return;
+  const linkZeigen = (link) => link && (navigator.clipboard?.writeText(link).catch(() => {}), toast("Link kopiert, 72 Stunden gültig. Bitte selbst an die Person schicken."), info.replaceChildren("Link zum Passwort festlegen: ", h("code", {}, link)));
+  const info = h("p", { class: "hinweis" });
+  const name = h("input", { placeholder: "Name", maxlength: "40" }), mail = h("input", { type: "email", placeholder: "Mail" });
+  const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), h("option", { value: "admin" }, "Admin"));
+  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
+    n.mail === S.ich.mail ? null : h("span", { class: "d-aktionen" },
+      h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin"),
+      h("button", { class: "btn zweit", type: "button", onclick: async () => linkZeigen((await api("/api/v1/nutzer", { mail: n.mail, link: true })).link) }, "Passwort Link"),
+      h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, aktiv: !n.aktiv }); team(); } }, n.aktiv ? "Sperren" : "Freigeben")));
+  oeffnen(h("div", {},
+    h("div", { class: "d-kopf" }, h("h2", {}, "Team"), h("p", {}, "Admins holen neue Aufträge, prüfen Unterlagen und verwalten das Team. Mitarbeiter arbeiten mit den vorhandenen Aufträgen.")),
+    h("div", { class: "d-sek" }, h("ul", { class: "team" }, ...liste.map(zeile))),
+    h("form", { class: "d-sek", onsubmit: async (e) => {
+      e.preventDefault();
+      try { const r = await api("/api/v1/nutzer", { name: name.value, mail: mail.value, rolle: rolle.value }); await team(); linkZeigen(r.link); } catch (err) { toast(err.message); }
+    } }, h("h4", {}, "Person einladen"), h("div", { class: "feld" }, name), h("div", { class: "feld" }, mail), h("div", { class: "feld" }, rolle),
+      h("button", { class: "btn", type: "submit" }, "Einladen")),
+    info,
+    h("div", { class: "d-sek" }, h("h4", {}, "Mac verbinden"),
+      h("p", { class: "hinweis" }, "Ein Mac mit dem CRM Server holt neue Aufträge und prüft Unterlagen. Den Schlüssel einmal in data/abgleich.json eintragen."),
+      h("button", { class: "btn zweit", type: "button", onclick: async () => { const r = await api("/api/v1/schluessel", {}); info.replaceChildren("Schlüssel, wird nur jetzt angezeigt: ", h("code", {}, r.schluessel)); } }, "Schlüssel erzeugen"))));
+}
+async function konto() {
+  const r = await fetch("/api/v1/ich");
+  if (r.status === 404) { S.ich = { rolle: "admin" }; return true; } // lokaler Mac Server ohne Konten
+  S.netz = true;
+  document.body.classList.add("netz");
+  const t = new URLSearchParams(location.search).get("einladung");
+  if (t) { passwortFestlegen(t); return false; }
+  if (r.status === 401) { anmelden(); return false; }
+  S.ich = await r.json();
+  document.body.classList.toggle("mitarbeiter", S.ich.rolle !== "admin");
+  $("sync").after(h("div", { class: "ich" }, S.ich.rolle === "admin" ? h("button", { class: "cmd", type: "button", onclick: team }, "Team") : null,
+    h("button", { class: "cmd", type: "button", title: S.ich.mail, onclick: async () => { await api("/api/v1/abmelden", {}); location.reload(); } }, S.ich.name + " abmelden")));
+  return true;
 }
 
 function toast(text) {
@@ -142,7 +212,7 @@ function zeichnen() {
   const bezahlt = A.filter((a) => a.stufe === "bezahlt");
 
   const tile = (titel, liste, sub, ziel) => h("button", { class: "tile" + (ziel === "schnell" ? " schnell" : ""), type: "button", onclick: () => { S.stufe = null; S.tab = ziel; zeichnen(); } },
-    h("h3", {}, titel), h("div", { class: "n" }, liste.length), h("div", { class: "v" }, "ca. " + kurzEuro(summe(liste))), h("div", { class: "s" }, sub));
+    h("h3", {}, titel), h("div", { class: "n" }, liste.length), h("div", { class: "v geld" }, "ca. " + kurzEuro(summe(liste))), h("div", { class: "s" }, sub));
   $("tiles").replaceChildren(
     tile("⚡ Schnellgeld", schnell, "in 1 Woche übergeben, ohne Termine", "schnell"),
     tile("Passend offen", passend, "Score ab 60, noch nicht bearbeitet", "passend"),
@@ -156,7 +226,7 @@ function zeichnen() {
     return h("button", { class: "stage" + (S.stufe === id ? " aktiv" : ""), type: "button", title: id === "neu" ? "Neu und passend" : "",
       onclick: () => { S.stufe = S.stufe === id ? null : id; S.limit = 80; zeichnen(); } },
       h("div", { class: "k" }, h("span", { class: "led" + (l.length ? "" : " aus") }), stufeName(id)),
-      h("div", { class: "n" }, l.length), h("div", { class: "v" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
+      h("div", { class: "n" }, l.length), h("div", { class: "v geld" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
   }));
 
   const tabs = [["schnell", "⚡ Schnellgeld"], ["bewerbungen", "📁 Bewerbungen"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
@@ -262,7 +332,7 @@ function karte() {
     const b = h("b");
     b.style.width = (100 * proLand[l.id] / max) + "%";
     return h("button", { class: "lz" + (S.land === l.id ? " an" : ""), type: "button", onclick: () => { S.land = S.land === l.id ? null : l.id; S.ort = null; zurListe(); } },
-      h("span", {}, l.name), h("i", {}, b), h("em", {}, proLand[l.id]), h("small", {}, "ca. " + kurzEuro(vol[l.id] || 0)));
+      h("span", {}, l.name), h("i", {}, b), h("em", {}, proLand[l.id]), h("small", { class: "geld" }, "ca. " + kurzEuro(vol[l.id] || 0)));
   }));
   $("linfo").textContent = reihe.length + " von 16 Ländern";
   const ohne = gefiltert(true).length - liste.length;
@@ -298,7 +368,7 @@ function zeile(a) {
     h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
     balken(a.fit, "Portfolio Fit"),
     balken(a.umsetzung, "Technische Umsetzung"),
-    h("div", { class: "vol" }, a.volumen ? (a.volumen_geschaetzt ? "ca. " : "") + kurzEuro(a.volumen) : "offen", h("small", {}, a.wert_info || (a.volumen_geschaetzt ? "Schätzung" : "laut Meldung"))),
+    h("div", { class: "vol geld" }, a.volumen ? (a.volumen_geschaetzt ? "ca. " : "") + kurzEuro(a.volumen) : "offen", h("small", {}, a.wert_info || (a.volumen_geschaetzt ? "Schätzung" : "laut Meldung"))),
     fristZelle(a),
     h("div", { class: "platt", title: a.plattform }, a.plattform),
     h("div", { class: "stufe" }, h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)), a.verantwortlich ? h("small", {}, a.verantwortlich) : null));
@@ -318,7 +388,7 @@ function plattformen() {
     return h("button", { class: "pf", type: "button", onclick: () => { S.plattform = n; S.tab = "alle"; zeichnen(); } },
       h("b", {}, n),
       h("div", { class: "n" }, h("span", { class: "blau" }, h("b", {}, g.passend), "passend"), h("span", {}, h("b", {}, g.alle), "relevant"), h("span", {}, h("b", {}, g.pipeline), "in Pipeline")),
-      h("small", {}, g.vol ? "Passendes Volumen ca. " + kurzEuro(g.vol) : "Noch nichts Passendes"));
+      h("small", { class: "geld" }, g.vol ? "Passendes Volumen ca. " + kurzEuro(g.vol) : "Noch nichts Passendes"));
   })));
   $("leer").hidden = namen.length > 0;
   $("leer").textContent = "Noch keine Daten, bitte Aktualisieren drücken.";
@@ -421,6 +491,7 @@ function pruefBlock(a) {
     knopf.textContent = "Lese Unterlagen …";
     try {
       const r = await api("/api/v1/pruefen", { id: a.id, link: link.value.trim() });
+      if (wartet(r, "Unterlagenprüfung")) { knopf.textContent = "Prüfung beauftragt"; return; }
       toast(r.pruefung.fehler || AMPEL[r.pruefung.ampel] + ", " + r.pruefung.dateien + " Dateien gelesen");
       await laden();
     } catch (err) { toast(err.message); knopf.disabled = false; knopf.textContent = "Unterlagen jetzt prüfen"; }
@@ -436,8 +507,8 @@ function pruefBlock(a) {
     liste.length ? h("ul", { class: "befunde" }, ...liste) : p && p.ampel === "gruen" ? h("p", { class: "hinweis" }, "Kein KI Verbot, keine Mindestreferenzen, kein Mindestumsatz, keine Termine vor Ort gefunden.") : null,
     !p ? h("p", { class: "hinweis" }, auto ? "Das CRM prüft die Unterlagen beim nächsten Lauf selbst oder jetzt auf Klick." :
       "Diese Plattform gibt die Unterlagen nicht frei heraus. Link zur Ausschreibung auf einem Vergabemarktplatz der Länder, DTVP oder einem Vergabemanager eintragen, dann prüft das CRM.") : null,
-    auto ? null : h("div", { class: "feld" }, link),
-    h("div", { class: "d-aktionen" }, knopf));
+    auto ? null : h("div", { class: "feld nur-admin" }, link),
+    h("div", { class: "d-aktionen nur-admin" }, knopf));
 }
 
 function bewerbenBlock(a) {
@@ -445,7 +516,7 @@ function bewerbenBlock(a) {
   if (k) return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "akte-kurz" }, k.ordner, h("br"), k.dateien + " Dateien, " + k.offen + " von " + k.punkte.length + " Punkten offen"),
     h("div", { class: "d-aktionen" },
-      h("button", { class: "btn", type: "button", onclick: () => ordnerAuf(a.id) }, "Ordner öffnen"),
+      h("button", { class: "btn nur-lokal", type: "button", onclick: () => ordnerAuf(a.id) }, "Ordner öffnen"),
       h("button", { class: "btn zweit", type: "button", onclick: () => { schliessen(); S.tab = "bewerbungen"; S.stufe = null; S.auf.add(a.id); zeichnen(); } }, "Zur Bewerbung")));
   const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
@@ -455,13 +526,14 @@ function bewerbenBlock(a) {
     knopf.disabled = true;
     knopf.textContent = "Lade Unterlagen …";
     const r = await akteAktion("/api/v1/akte", { id: a.id, link: link.value.trim(), kurzname: kurz.value.trim() });
+    if (r && wartet(r, "Bewerbungsordner")) { knopf.textContent = "Ordner beauftragt"; return; }
     if (r) {
       S.akten = await api("/api/v1/akten").catch(() => S.akten);
       toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
       await laden();
     } else { knopf.disabled = false; knopf.textContent = "📁 Bewerben: Ordner anlegen und Unterlagen laden"; }
   });
-  return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
+  return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "hinweis" }, auto ? "Die Unterlagen lädt das CRM selbst von der Plattform." :
       "Für diese Plattform den Link zur Ausschreibung auf der Vergabeplattform eintragen. Bei Vergabemarktplätzen der Länder und DTVP lädt das CRM dann alles selbst, sonst entsteht nur der Ordner."),
     auto ? null : h("div", { class: "feld" }, link),
@@ -540,7 +612,7 @@ function detail(a, still) {
         a.gruende.map((g) => h("li", { class: "chip" + (/Betrieb|groß|knapp|TYPO3|Schnittstellen/.test(g) ? " aus" : "") }, g)))),
     h("div", { class: "d-sek" }, h("h4", {}, "Eckdaten"),
       h("div", { class: "fakten" },
-        h("div", { class: "fakt" }, h("span", {}, "Volumen"), h("b", {}, (a.volumen_geschaetzt ? "ca. " : "") + euro(a.volumen))),
+        h("div", { class: "fakt geld" }, h("span", {}, "Volumen"), h("b", {}, (a.volumen_geschaetzt ? "ca. " : "") + euro(a.volumen))),
         h("div", { class: "fakt" }, h("span", {}, "Abgabefrist"), h("b", {}, a.frist ? datum(a.frist) + (a.frist.length > 10 ? " " + a.frist.slice(11, 16) : "") : "prüfen")),
         h("div", { class: "fakt" }, h("span", {}, "Veröffentlicht"), h("b", {}, datum(a.veroeffentlicht) || "offen")),
         h("div", { class: "fakt" }, h("span", {}, "Plattform"), h("b", {}, a.plattform)),
@@ -561,7 +633,7 @@ function detail(a, still) {
           } }, "×"))),
         h("span", { class: "neuP" }, neuP))),
     h("div", { class: "d-sek" }, h("h4", {}, "Volumen und Notizen"),
-      h("div", { class: "feld" }, h("label", {}, "Echtes Volumen in Euro, sobald bekannt"), wert),
+      h("div", { class: "feld geld" }, h("label", {}, "Echtes Volumen in Euro, sobald bekannt"), wert),
       h("div", { class: "feld" }, h("label", {}, "Notiz (speichert beim Verlassen des Feldes)"), notiz)),
     a.beschreibung ? h("div", { class: "d-sek" }, h("h4", {}, "Beschreibung aus der Meldung"), h("div", { class: "beschr" }, a.beschreibung)) : null,
     h("div", { class: "d-sek" }, h("h4", {}, "Verlauf"), verlauf));
@@ -579,6 +651,7 @@ function neuFormular() {
     e.preventDefault();
     try {
       const r = await api("/api/v1/manuell", Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value])));
+      if (wartet(r, "Auftrag von Hand")) { schliessen(); return; }
       toast("Auftrag angelegt und vorgemerkt");
       S.offen = r.id;
       S.tab = "pipeline";
@@ -606,6 +679,7 @@ async function vorgabeSenden(text) {
   try {
     const r = await api("/api/v1/vorgaben", { text });
     $("vorgabeText").value = "";
+    if (wartet(r, "Suchvorgabe")) return;
     toast("Suche nach: " + r.woerter.join(", ") + ". Trefferliste ist gefiltert.");
     S.vorgabe = r.nr; S.tab = "alle"; S.stufe = null; S.schwerpunkt = null;
     await laden();
@@ -660,7 +734,7 @@ async function abrufStatus() {
   try { st = await api("/api/v1/status"); } catch { $("sync").className = "sync fehler"; $("syncText").textContent = "Server aus"; return; }
   const laeuft = st.laeuft;
   $("abrufLed").className = "led" + (laeuft ? " laeuft" : "");
-  $("abrufText").textContent = laeuft ? "Lädt " + st.fertig + " / " + st.gesamt : "Aktualisieren";
+  $("abrufText").textContent = laeuft ? (st.gesamt ? "Lädt " + st.fertig + " / " + st.gesamt : "Mac arbeitet") : "Aktualisieren";
   $("progress").hidden = !laeuft;
   $("progressBar").style.width = (st.gesamt ? (100 * st.fertig) / st.gesamt : 0) + "%";
   $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : "");
@@ -668,7 +742,7 @@ async function abrufStatus() {
   $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : zuletzt ? "Stand " + datum(zuletzt) + " " + zuletzt.slice(11, 16) : "noch kein Abruf";
   if (laeuft) {
     clearTimeout(abrufStatus.z);
-    abrufStatus.z = setTimeout(async () => { abrufStatus.war = true; await abrufStatus(); }, 1500);
+    abrufStatus.z = setTimeout(async () => { abrufStatus.war = true; await abrufStatus(); }, S.netz ? 10000 : 1500);
   } else if (abrufStatus.war) {
     abrufStatus.war = false;
     await laden();
@@ -681,6 +755,7 @@ async function abrufStatus() {
 $("abruf").addEventListener("click", async () => {
   try {
     const r = await api("/api/v1/abruf", {});
+    if (wartet(r, "Aktualisieren")) return;
     if (!r.gestartet && !r.status.laeuft) toast("Gerade erst aktualisiert, in 1 Minute wieder möglich");
     abrufStatus.war = true;
     abrufStatus();
@@ -693,5 +768,5 @@ $("drawerClose").addEventListener("click", schliessen);
 $("scrim").addEventListener("click", schliessen);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") schliessen(); });
 mikrofon();
-laden().then(abrufStatus).catch((e) => { $("leer").hidden = false; $("leer").textContent = "Server nicht erreichbar: " + e.message; });
+konto().then((ok) => ok && laden().then(abrufStatus)).catch((e) => { $("leer").hidden = false; $("leer").textContent = "Server nicht erreichbar: " + e.message; });
 setInterval(() => { if (!document.hidden && !S.offen) laden().catch(() => {}); }, 120000);

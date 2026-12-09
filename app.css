@@ -286,6 +286,16 @@ button.chip:hover { color: var(--text); border-color: var(--line-2); }
 .btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: 11px; background: linear-gradient(180deg, #5a9dff, var(--blue) 55%, #2a6fe0); border: 1px solid #7cb2ff; color: #fff; font-weight: 650; font-size: 13px; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 6px 18px -6px var(--blue-glow); }
 .btn:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 24px -4px var(--blue-glow); }
 .btn.zweit { background: var(--plate); border-color: var(--ring); color: var(--text); box-shadow: var(--lift-sm); }
+/* Ausschreibungs CRM im Netz: Anmeldung und Rollen */
+.login { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--bg, #0b0f17); }
+.loginbox { width: min(360px, 90vw); display: grid; gap: 12px; padding: 28px; border-radius: 16px; background: var(--plate); border: 1px solid var(--ring); box-shadow: var(--lift-sm); }
+.loginbox form { display: grid; gap: 10px; }
+.loginbox input { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--ring); background: transparent; color: var(--text); font: inherit; }
+.ich { display: flex; gap: 8px; }
+.team li { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--ring); }
+.team code, .hinweis code { word-break: break-all; user-select: all; }
+body.mitarbeiter .nur-admin, body.netz .nur-lokal { display: none; }
+body.mitarbeiter .geld { visibility: hidden; }
 .btn.zweit:hover { border-color: var(--blue); box-shadow: var(--lift-hover); }
 .d-sek { margin-top: 22px; }
 .d-sek h4 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
