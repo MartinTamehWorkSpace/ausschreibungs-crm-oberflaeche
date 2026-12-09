@@ -1,11 +1,15 @@
 "use strict";
 /* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
 
-const S = { daten: null, karte: null, tab: "passend", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null };
+const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null };
 const SVG = "http://www.w3.org/2000/svg";
 const AKTIV = ["vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet"];
 const GEWONNEN = ["projekt", "umsetzung", "uebergeben"];
 const PIPE = ["neu", "vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet", "projekt", "umsetzung", "uebergeben", "bezahlt"];
+const VERFAHREN = { "open": "Offen", "de-open": "Öffentliche Ausschreibung", "us-open": "Offen (unterschwellig)",
+  "restricted": "Nicht offen, 2 Stufen", "neg-w-call": "Verhandlung mit Teilnahmewettbewerb", "neg-wo-call": "Verhandlung ohne Teilnahmewettbewerb",
+  "comp-dial": "Wettbewerblicher Dialog", "innovation": "Innovationspartnerschaft", "oth-single": "Sonstiges, 1 Stufe", "oth-mult": "Sonstiges, mehrere Stufen",
+  "de-comp-w-call": "Verhandlung mit Teilnahmewettbewerb", "de-restricted-w-call": "Beschränkt mit Teilnahmewettbewerb" };
 const $ = (id) => document.getElementById(id);
 
 function h(tag, attrs, ...kinder) {
@@ -59,6 +63,7 @@ async function laden() {
 /* ---------- Auswahl je Reiter ---------- */
 function imReiter(a, tab) {
   switch (tab) {
+    case "schnell": return a.stufe === "neu" && !!a.schnell;
     case "passend": return a.stufe === "neu" && !a.ausschluss && !a.nur_vorgabe && a.gesamt >= 60;
     case "neu": return a.neu && !a.ausschluss && !a.nur_vorgabe;
     case "pipeline": return a.stufe !== "neu" && a.stufe !== "verworfen";
@@ -85,16 +90,18 @@ function zeichnen() {
   const A = S.daten.auftraege;
   const summe = (l) => l.reduce((s, a) => s + (a.volumen || 0), 0);
   const passend = A.filter((a) => imReiter(a, "passend"));
+  const schnell = A.filter((a) => imReiter(a, "schnell"));
   const neu = A.filter((a) => imReiter(a, "neu"));
   const aktiv = A.filter((a) => AKTIV.includes(a.stufe));
   const gewonnen = A.filter((a) => GEWONNEN.includes(a.stufe));
   const bezahlt = A.filter((a) => a.stufe === "bezahlt");
 
-  const tile = (titel, liste, sub, ziel) => h("button", { class: "tile", type: "button", onclick: () => { S.stufe = null; S.tab = ziel; zeichnen(); } },
+  const tile = (titel, liste, sub, ziel) => h("button", { class: "tile" + (ziel === "schnell" ? " schnell" : ""), type: "button", onclick: () => { S.stufe = null; S.tab = ziel; zeichnen(); } },
     h("h3", {}, titel), h("div", { class: "n" }, liste.length), h("div", { class: "v" }, "ca. " + kurzEuro(summe(liste))), h("div", { class: "s" }, sub));
   $("tiles").replaceChildren(
-    tile("Neu", neu, "in den letzten 2 Tagen veröffentlicht", "neu"),
+    tile("⚡ Schnellgeld", schnell, "in 1 Woche übergeben, ohne Termine", "schnell"),
     tile("Passend offen", passend, "Score ab 60, noch nicht bearbeitet", "passend"),
+    tile("Neu", neu, "in den letzten 2 Tagen veröffentlicht", "neu"),
     tile("In Arbeit", aktiv, "vorgemerkt bis beantwortet", "pipeline"),
     tile("Gewonnen", gewonnen, "Projekt, Umsetzung, übergeben", "pipeline"),
     tile("Bezahlt", bezahlt, "auf dem Konto", "pipeline"));
@@ -107,7 +114,7 @@ function zeichnen() {
       h("div", { class: "n" }, l.length), h("div", { class: "v" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
   }));
 
-  const tabs = [["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
+  const tabs = [["schnell", "⚡ Schnellgeld"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
   $("tabs").replaceChildren(...tabs.map(([id, name]) => {
     const z = id === "plattformen" ? new Set(A.map((a) => a.plattform)).size : A.filter((a) => imReiter(a, id)).length;
     return h("button", { class: "tab" + (!S.stufe && S.tab === id ? " aktiv" : ""), role: "tab", type: "button",
@@ -237,7 +244,8 @@ function zeile(a) {
     sc,
     h("div", { class: "titel" },
       h("div", { class: "t" }, a.neu ? h("span", { class: "neu-badge" }, "NEU") : null, h("span", {}, a.titel)),
-      h("small", {}, [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
+      h("small", {}, a.schnell ? h("span", { class: "tempo-badge", title: "In 1 Woche übergeben, ohne Termine vor Ort" }, "⚡ ca. " + a.arbeitstage + " Arbeitstage") : null,
+        [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
     h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
     balken(a.fit, "Portfolio Fit"),
     balken(a.umsetzung, "Technische Umsetzung"),
@@ -324,10 +332,13 @@ function detail(a, still) {
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Verwerfen") : null),
     h("div", { class: "d-sek" }, h("h4", {}, "Bewertung"),
       h("div", { class: "skalen" },
+        skala("Schnellgeld", a.tempo ?? 50, a.arbeitstage ? "ca. " + a.arbeitstage + " Arbeitstage bis zur Übergabe" : "Aufwand offen"),
         skala("Gesamt", a.gesamt, "Fit, Umsetzung und Frist"),
         skala("Portfolio Fit", a.fit, "Wie gut es zu dem passt, was wir heute bauen"),
         skala("Technische Umsetzung", a.umsetzung, "Wie schnell wir es selbst liefern")),
       h("ul", { class: "gruende" },
+        a.schnell ? h("li", { class: "chip an" }, "⚡ In 1 Woche machbar") : null,
+        (a.tempo_gruende || []).map((g) => h("li", { class: "chip" + (/^Preis/.test(g) ? "" : " aus") }, g)),
         a.stichworte.map((w) => h("li", { class: "chip" }, "Treffer: " + w)),
         a.vorgaben.map((v) => h("li", { class: "chip vg" }, "🎙 " + v.text)),
         a.gruende.map((g) => h("li", { class: "chip" + (/Betrieb|groß|knapp|TYPO3|Schnittstellen/.test(g) ? " aus" : "") }, g)))),
@@ -337,9 +348,11 @@ function detail(a, still) {
         h("div", { class: "fakt" }, h("span", {}, "Abgabefrist"), h("b", {}, a.frist ? datum(a.frist) + (a.frist.length > 10 ? " " + a.frist.slice(11, 16) : "") : "prüfen")),
         h("div", { class: "fakt" }, h("span", {}, "Veröffentlicht"), h("b", {}, datum(a.veroeffentlicht) || "offen")),
         h("div", { class: "fakt" }, h("span", {}, "Plattform"), h("b", {}, a.plattform)),
-        h("div", { class: "fakt" }, h("span", {}, "Quelle"), h("b", {}, a.quelle)),
         h("div", { class: "fakt" }, h("span", {}, "Ort"), h("b", {}, [a.plz, a.ort].filter(Boolean).join(" ") + (a.bundesland ? ", " + landName(a.bundesland) : "") || "offen")),
-        h("div", { class: "fakt" }, h("span", {}, "CPV"), h("b", {}, a.cpv || "offen")))),
+        h("div", { class: "fakt" }, h("span", {}, "CPV"), h("b", {}, a.cpv || "offen")),
+        h("div", { class: "fakt" }, h("span", {}, "Verfahren"), h("b", {}, VERFAHREN[a.verfahren] || a.verfahren || "offen")),
+        h("div", { class: "fakt" }, h("span", {}, "Vertragslaufzeit"), h("b", {}, a.laufzeit_tage ? (a.laufzeit_tage < 60 ? a.laufzeit_tage + " Tage" : Math.round(a.laufzeit_tage / 30) + " Monate") : "offen")),
+        h("div", { class: "fakt" }, h("span", {}, "Preis im Zuschlag"), h("b", {}, a.preis_anteil != null ? a.preis_anteil + " %" : "offen")))),
     h("div", { class: "d-sek" }, h("h4", {}, "Stufe"),
       h("div", { class: "stufenwahl" }, S.daten.stufen.map((s) =>
         h("button", { type: "button", class: a.stufe === s.id ? "an" : "", onclick: () => speichern(a.id, "stufe", s.id) }, s.name)))),
