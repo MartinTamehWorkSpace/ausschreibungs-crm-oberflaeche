@@ -122,10 +122,13 @@ async function team() {
   const linkZeigen = (link) => link && (navigator.clipboard?.writeText(link).catch(() => {}), toast("Link kopiert, 72 Stunden gültig. Bitte selbst an die Person schicken."), info.replaceChildren("Link zum Passwort festlegen: ", h("code", {}, link)));
   const info = h("p", { class: "hinweis" });
   const name = h("input", { placeholder: "Name", maxlength: "40" }), mail = h("input", { type: "email", placeholder: "Mail" });
-  const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), h("option", { value: "admin" }, "Admin"));
-  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
-    n.mail === S.ich.mail ? null : h("span", { class: "d-aktionen" },
-      h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin"),
+  // Admins verwaltet nur Martin als Hyper Admin, sein Konto kann niemand ändern. Die Sperre setzt der Server durch,
+  // die Ansicht blendet nur aus. Liefert ein älterer Server kein Feld hyper, bleibt die Ansicht wie bisher.
+  const hyper = S.ich.hyper !== false;
+  const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), hyper ? h("option", { value: "admin" }, "Admin") : null);
+  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.hyper ? "Hyper Admin" : n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
+    n.mail === S.ich.mail || n.hyper || (n.rolle === "admin" && !hyper) ? null : h("span", { class: "d-aktionen" },
+      hyper ? h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin") : null,
       h("button", { class: "btn zweit", type: "button", onclick: async () => linkZeigen((await api("/api/v1/nutzer", { mail: n.mail, link: true })).link) }, "Passwort Link"),
       h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, aktiv: !n.aktiv }); team(); } }, n.aktiv ? "Sperren" : "Freigeben")));
   oeffnen(h("div", {},
@@ -137,9 +140,9 @@ async function team() {
     } }, h("h4", {}, "Person einladen"), h("div", { class: "feld" }, name), h("div", { class: "feld" }, mail), h("div", { class: "feld" }, rolle),
       h("button", { class: "btn", type: "submit" }, "Einladen")),
     info,
-    h("div", { class: "d-sek" }, h("h4", {}, "Mac verbinden"),
+    hyper ? h("div", { class: "d-sek" }, h("h4", {}, "Mac verbinden"),
       h("p", { class: "hinweis" }, "Ein Mac mit dem CRM Server holt neue Aufträge und prüft Unterlagen. Den Schlüssel einmal in data/abgleich.json eintragen."),
-      h("button", { class: "btn zweit", type: "button", onclick: async () => { const r = await api("/api/v1/schluessel", {}); info.replaceChildren("Schlüssel, wird nur jetzt angezeigt: ", h("code", {}, r.schluessel)); } }, "Schlüssel erzeugen"))));
+      h("button", { class: "btn zweit", type: "button", onclick: async () => { const r = await api("/api/v1/schluessel", {}); info.replaceChildren("Schlüssel, wird nur jetzt angezeigt: ", h("code", {}, r.schluessel)); } }, "Schlüssel erzeugen")) : null));
 }
 async function konto() {
   const r = await fetch("/api/v1/ich");
@@ -416,6 +419,21 @@ function fortschritt(k) {
   return h("div", { class: "fortschritt", title: fertig + " von " + n + " erledigt" }, h("i", {}, b), h("span", {}, n ? fertig + " von " + n + " erledigt" : "keine Punkte"));
 }
 
+function punktZeile(k, p) {
+  const box = h("input", { type: "checkbox" });
+  box.checked = p.erledigt;
+  box.addEventListener("change", () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, erledigt: box.checked }));
+  const fehlt = (p.fehlt || "").split("; ").filter(Boolean);
+  return h("li", { class: p.erledigt ? "fertig" : "" },
+    h("label", {}, box, h("span", {}, p.punkt,
+      p.hinweis ? h("small", { class: "hinw" }, p.hinweis) : null)),
+    // Firmendaten pflegt nur der Mac: im Netz steht nur, was fehlt
+    fehlt.length ? (S.netz ? h("small", { class: "fehlt" }, "Fehlt: " + fehlt.join(", "))
+      : h("button", { class: "fehlt nur-admin", type: "button", title: "In den Firmendaten ergänzen", onclick: () => firmaFenster() }, "Fehlt: " + fehlt.join(", "))) : null,
+    p.art === "aufgabe" && !p.auto ? h("button", { class: "x", type: "button", title: "Punkt löschen",
+      onclick: () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, loeschen: true }) }, "×") : null);
+}
+
 function akteInhalt(k, a) {
   const neu = h("input", { placeholder: "Eigenen Punkt ergänzen, zum Beispiel Arbeitsprobe erstellen, dann Enter", maxlength: "200" });
   neu.addEventListener("keydown", (e) => {
@@ -424,25 +442,32 @@ function akteInhalt(k, a) {
   const notiz = h("textarea", { placeholder: "Arbeitsstand: was ist erledigt, was fehlt, wer macht was …" });
   notiz.value = (a && a.notiz) || "";
   notiz.addEventListener("blur", () => { if (a && notiz.value !== (a.notiz || "")) speichern(a.id, "notiz", notiz.value); });
+  // Was das System ausgefüllt hat, und was ihr macht. Lesen und Partnerformulare zählen nicht mit.
+  const sys = k.punkte.filter((p) => p.gruppe === "system"), ihr = k.punkte.filter((p) => p.gruppe !== "system");
+  const fertigSys = sys.filter((p) => p.erledigt).length;
+  const unterlagen = k.unterlagen || [];
+  const kopieren = (wert) => navigator.clipboard?.writeText(wert).then(() => toast("Kopiert: " + wert)).catch(() => toast(wert));
   return h("div", { class: "akte-inhalt" },
     k.da ? null : h("p", { class: "warn" }, "Ordner nicht gefunden. Wurde er in OneDrive verschoben oder umbenannt?"),
     h("div", { class: "bereiche" }, k.bereiche.map((b) =>
       h("button", { class: "bereich", type: "button", title: b.name + " im Finder öffnen", onclick: () => ordnerAuf(k.id, b.name) },
         h("b", {}, b.anzahl), h("span", {}, BEREICH[b.name] || b.name)))),
-    h("h5", {}, "Zu erledigen"),
-    h("ul", { class: "punkte" }, k.punkte.map((p) => {
-      const box = h("input", { type: "checkbox" });
-      box.checked = p.erledigt;
-      box.addEventListener("change", () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, erledigt: box.checked }));
-      return h("li", { class: p.erledigt ? "fertig" : "" }, h("label", {}, box, h("span", {}, p.punkt)),
-        p.art === "aufgabe" ? h("button", { class: "x", type: "button", title: "Punkt löschen",
-          onclick: () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, loeschen: true }) }, "×") : h("small", {}, "Formular"));
-    })),
+    sys.length ? h("h5", {}, "Füllt das System · " + fertigSys + " von " + sys.length + " fertig") : null,
+    sys.length ? h("ul", { class: "punkte" }, sys.map((p) => punktZeile(k, p))) : null,
+    h("h5", {}, sys.length ? "Macht ihr · " + ihr.filter((p) => !p.erledigt).length + " offen" : "Zu erledigen"),
+    h("ul", { class: "punkte" }, ihr.map((p) => punktZeile(k, p))),
     h("div", { class: "feld" }, neu),
+    unterlagen.length ? h("details", { class: "unterlagen" }, h("summary", {}, unterlagen.length + " Unterlagen nur zum Lesen oder für Partner"),
+      h("ul", {}, unterlagen.map((u) => h("li", {}, u.punkt, h("small", {}, u.gruppe === "entfaellt" ? (u.hinweis || "entfällt") : "lesen"))))) : null,
+    k.hilfe && k.hilfe.length ? h("details", { class: "unterlagen hilfe" }, h("summary", {}, "Ausfüllhilfe zum Kopieren"),
+      h("ul", {}, k.hilfe.filter(([, w]) => w).map(([n, w]) => h("li", {}, h("small", {}, n),
+        h("button", { class: "kopie", type: "button", title: "Kopieren", onclick: () => kopieren(w) }, w))))) : null,
     h("h5", {}, "Arbeitsstand"),
     h("div", { class: "feld" }, notiz),
     h("div", { class: "d-aktionen" },
-      h("button", { class: "btn", type: "button", onclick: () => ordnerAuf(k.id) }, "Ordner öffnen"),
+      h("button", { class: "btn nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, "Ordner öffnen"),
+      k.geladen ? h("button", { class: "btn zweit nur-admin nur-lokal", type: "button", title: "Alle Formulare mit den aktuellen Firmendaten neu ausfüllen",
+        onclick: async () => { if (await akteAktion("/api/v1/akte/ausfuellen", { id: k.id })) toast("Neu ausgefüllt"); } }, "Neu ausfüllen") : null,
       k.unterlagen_link ? h("a", { class: "btn zweit", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform ↗") : null,
       a ? h("button", { class: "btn zweit", type: "button", onclick: () => detail(a) }, "Auftrag ansehen") : null));
 }
@@ -467,6 +492,111 @@ function bewerbungen() {
   })));
   $("leer").hidden = S.akten.length > 0;
   $("leer").textContent = "Noch keine Bewerbung. Öffne einen Auftrag und drücke „Bewerben“, dann entsteht der Ordner in OneDrive mit allen Unterlagen.";
+}
+
+/* ---------- Firma: einmal hinterlegen, jede Bewerbung füllt sich damit ---------- */
+const standText = (v) => v.felder + " von " + v.von + " Angaben · " + v.referenzen + " Referenzen · " + v.nachweise + " von " + v.nachweise_von + " Nachweisen";
+
+async function firmaSpeichern(pfad, daten, was) {
+  try {
+    const r = await api(pfad, daten);
+    toast(was + " gespeichert. Alle Bewerbungen werden neu ausgefüllt.");
+    if ($("firmaStand") && r.vollstaendig) $("firmaStand").textContent = standText(r.vollstaendig);
+    return r;
+  } catch (e) { toast(e.message); return null; }
+}
+
+function firmaFeld(f, wert) {
+  if (f.art === "ja") {
+    const box = h("input", { type: "checkbox" });
+    box.checked = wert === "ja";
+    box.addEventListener("change", () => firmaSpeichern("/api/v1/firma", { [f.schluessel]: box.checked ? "ja" : "nein" }, "Erklärung"));
+    return h("label", { class: "erkl" }, box, h("span", {}, f.name));
+  }
+  const id = "fi-" + f.schluessel;
+  const zahl = f.art === "geld" || f.art === "zahl";
+  const el = h("input", { id, maxlength: "500", inputmode: zahl ? "decimal" : null, placeholder: f.art === "geld" ? "in Euro" : "" });
+  el.value = wert || "";
+  el.addEventListener("change", () => { el.closest(".feld").classList.toggle("ohne", !el.value.trim()); firmaSpeichern("/api/v1/firma", { [f.schluessel]: el.value }, f.name); });
+  return h("div", { class: "feld" + (wert ? "" : " ohne") + (zahl ? " geld" : "") }, h("label", { for: id }, f.name), el);
+}
+
+function referenzForm(st, r) {
+  const f = {};
+  const id = (k) => "rf-" + (r ? r.nr : "neu") + "-" + k;
+  const felder = st.referenz_felder.map((rf) => {
+    const k = rf.schluessel;
+    const el = k === "beschreibung" ? h("textarea", { id: id(k), maxlength: "1500" })
+      : k === "schwerpunkt" ? h("select", { id: id(k) }, h("option", { value: "" }, "Schwerpunkt wählen"), st.schwerpunkte.map((s) => h("option", { value: s }, s)))
+      : h("input", { id: id(k), maxlength: "300" });
+    el.value = r ? r[k] || "" : k === "freigabe" ? "ja" : "";
+    f[k] = el;
+    return h("div", { class: "feld" + (k === "beschreibung" || k === "titel" ? " breit" : "") }, h("label", { for: id(k) }, rf.name), el);
+  });
+  const loeschen = r ? h("button", { class: "btn zweit", type: "button" }, "Löschen") : null;
+  if (loeschen) loeschen.addEventListener("click", async () => {
+    // 2 Klicks statt Dialog: erst fragen, dann löschen
+    if (!loeschen.dataset.sicher) { loeschen.dataset.sicher = "1"; loeschen.textContent = "Wirklich löschen?"; return; }
+    if (await firmaSpeichern("/api/v1/firma/referenz", { nr: r.nr, loeschen: true }, "Referenz")) firmaFenster("fs-referenzen");
+  });
+  return h("form", { class: "ref-form", onsubmit: async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+    if (r) d.nr = r.nr;
+    if (await firmaSpeichern("/api/v1/firma/referenz", d, "Referenz")) firmaFenster("fs-referenzen");
+  } }, h("div", { class: "ref-felder" }, felder), h("div", { class: "d-aktionen" }, h("button", { class: "btn", type: "submit" }, "Referenz speichern"), loeschen));
+}
+
+function nachweisZeile(n) {
+  const datei = h("input", { type: "file", accept: ".pdf,.jpg,.jpeg,.png,.heic,.docx" });
+  const bis = h("input", { type: "date", "aria-label": n.name + " gültig bis", title: "Gültig bis" });
+  bis.value = n.gueltig_bis || "";
+  datei.addEventListener("change", async () => {
+    const d = datei.files[0];
+    if (!d) return;
+    if (d.size > 15 * 1024 * 1024) { toast("Datei größer als 15 MB"); return; }
+    const inhalt = await new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1]); l.onerror = nein; l.readAsDataURL(d); });
+    if (await firmaSpeichern("/api/v1/firma/nachweis", { art: n.art, name: d.name, inhalt, gueltig_bis: bis.value }, n.name)) firmaFenster("fs-nachweise");
+  });
+  bis.addEventListener("change", async () => { if (await firmaSpeichern("/api/v1/firma/nachweis", { art: n.art, gueltig_bis: bis.value }, n.name)) firmaFenster("fs-nachweise"); });
+  const stand = n.stand === "da" ? (n.gueltig_bis ? "da, gültig bis " + datum(n.gueltig_bis) : "da") : n.stand === "abgelaufen" ? "abgelaufen am " + datum(n.gueltig_bis) : "fehlt";
+  return h("li", { class: "nachweis " + n.stand },
+    h("div", { class: "nw-name" }, h("b", {}, n.name), h("small", {}, stand)),
+    h("label", { class: "btn zweit nur-lokal datei" }, n.stand === "fehlt" ? "Datei wählen" : "Ersetzen", datei), bis);
+}
+
+async function firmaFenster(ziel) {
+  let st;
+  try { st = await api("/api/v1/firma"); } catch (e) { toast(e.message); return; }
+  const gruppen = [];
+  for (const f of st.felder) {
+    let g = gruppen.find((x) => x.name === f.gruppe);
+    if (!g) gruppen.push(g = { name: f.gruppe, felder: [] });
+    g.felder.push(f);
+  }
+  // Erklärungen zuerst: dort bestätigt ihr, was das CRM in jedem Formular ankreuzt
+  gruppen.sort((a, b) => (b.name === "Erklärungen") - (a.name === "Erklärungen"));
+  const sek = (id, titel, ...inhalt) => h("section", { class: "d-sek", id }, h("h4", {}, titel), ...inhalt);
+  const neueRef = h("div");
+  oeffnen(h("div", { class: "firma" },
+    h("div", { class: "d-kopf" }, h("h2", {}, "Firma"),
+      h("p", {}, "Einmal hinterlegen. Das CRM setzt es in jede Bewerbung ein und füllt alle offenen Bewerbungen neu aus."),
+      h("p", { class: "firma-stand", id: "firmaStand" }, standText(st.vollstaendig)),
+      st.zugriff === false ? h("p", { class: "warn" }, "Der CRM Dienst darf OneDrive gerade nicht lesen. Nachweise erscheinen erst, wenn der Mac es erlaubt.") : null,
+      h("div", { class: "chips" }, [["fs-0", "Erklärungen"], ["fs-1", "Stammdaten"], ["fs-referenzen", "Referenzen"], ["fs-nachweise", "Nachweise"]].map(([i, n]) =>
+        h("button", { class: "chip", type: "button", onclick: () => $(i)?.scrollIntoView({ behavior: "smooth" }) }, n)))),
+    gruppen.map((g, i) => sek("fs-" + i, g.name,
+      g.name === "Erklärungen" ? h("p", { class: "hinweis" }, "Mit dem Haken bestätigt ihr die Erklärung für alle Bewerbungen, das CRM kreuzt sie dann in den Formularen an. Bestätigen darf nur, wer für die Firma erklären darf. Stimmt etwas nicht mehr, Haken sofort entfernen.") : null,
+      h("div", { class: g.name === "Erklärungen" ? "erkl-liste" : "firma-felder" }, g.felder.map((f) => firmaFeld(f, st.werte[f.schluessel]))))),
+    sek("fs-referenzen", "Referenzen · " + st.referenzen.length,
+      h("p", { class: "hinweis" }, "Das CRM wählt je Ausschreibung die 3 passendsten freigegebenen Referenzen und setzt sie in jede Referenzliste ein."),
+      st.referenzen.map((r) => h("details", { class: "ref" }, h("summary", {}, h("b", {}, r.titel || "Ohne Titel"), h("small", {}, [r.auftraggeber, [r.von, r.bis].filter(Boolean).join(" bis ")].filter(Boolean).join(" · "))), referenzForm(st, r))),
+      neueRef,
+      h("button", { class: "btn zweit", type: "button", onclick: (e) => { e.currentTarget.remove(); neueRef.replaceChildren(h("div", { class: "ref neu" }, referenzForm(st, null))); } }, "+ Referenz")),
+    sek("fs-nachweise", "Nachweise · " + st.vollstaendig.nachweise + " von " + st.vollstaendig.nachweise_von,
+      h("p", { class: "hinweis" }, "Die Dateien liegen nur auf dem Mac in OneDrive unter AUSSCHREIBUNGEN/00 FIRMIERUNG/02 NACHWEISE. Das CRM legt sie jeder Bewerbung bei, die sie verlangt."),
+      h("ul", { class: "nachweise" }, st.nachweise.map(nachweisZeile)))));
+  if (ziel) setTimeout(() => $(ziel)?.scrollIntoView({ block: "start" }), 60);
 }
 
 /* ---------- Unterlagenprüfung ---------- */
@@ -513,6 +643,9 @@ function pruefBlock(a) {
 
 function bewerbenBlock(a) {
   const k = akteVon(a.id);
+  // Ordner anlegen und Unterlagen laden schreibt Dateien: das geht nur auf Martins Mac, nie aus dem Netz
+  if (!k && S.netz) return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
+    h("p", { class: "hinweis" }, "Die Bewerbung legt Martin im Dashboard auf seinem Mac an, weil dabei Dateien entstehen."));
   if (k) return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "akte-kurz" }, k.ordner, h("br"), k.dateien + " Dateien, " + k.offen + " von " + k.punkte.length + " Punkten offen"),
     h("div", { class: "d-aktionen" },
@@ -672,20 +805,59 @@ function neuFormular() {
   setTimeout(() => f.titel.focus(), 250);
 }
 
-/* ---------- Vorgaben mit Mikrofon ---------- */
-async function vorgabeSenden(text) {
+/* ---------- Befehle an Claude: gesprochen oder geschrieben, nur im Dashboard auf Martins Mac ---------- */
+const CL = { z: null };
+const CL_STATUS = { laeuft: "arbeitet", fertig: "fertig", fehler: "Fehler", abgebrochen: "abgebrochen" };
+const PLATZHALTER = "Sag oder schreib Claude, was zu tun ist, zum Beispiel: Leg für Forst die Bewerbung an";
+
+async function claudeSenden(text, neu) {
   text = (text || "").trim();
   if (!text) return;
   try {
-    const r = await api("/api/v1/vorgaben", { text });
-    $("vorgabeText").value = "";
-    if (wartet(r, "Suchvorgabe")) return;
-    toast("Suche nach: " + r.woerter.join(", ") + ". Trefferliste ist gefiltert.");
-    S.vorgabe = r.nr; S.tab = "alle"; S.stufe = null; S.schwerpunkt = null;
-    await laden();
-    abrufStatus();
+    await api("/api/v1/claude", { text, neu: !!neu });
+    $("befehlText").value = "";
+    await claudeFenster();
   } catch (e) { toast(e.message); }
 }
+
+function claudeEintrag(b) {
+  const stopp = b.status === "laeuft" ? h("button", { class: "x", type: "button", onclick: async () => {
+    try { await api("/api/v1/claude", { stopp: b.nr }); claudeAktualisieren(); } catch (e) { toast(e.message); } } }, "Stopp") : null;
+  return h("li", { class: "cl " + b.status },
+    h("p", { class: "cl-frage" }, b.frage),
+    b.schritte.length ? h("ol", { class: "cl-schritte" }, b.schritte.map((s) => h("li", {}, s))) : null,
+    b.antwort ? h("p", { class: "cl-antwort" }, b.antwort) : b.status === "laeuft" ? h("p", { class: "cl-antwort warte" }, "Claude arbeitet …") : null,
+    h("small", {}, (CL_STATUS[b.status] || b.status) + " · " + (b.zeit || "").slice(11, 16), stopp));
+}
+
+async function claudeAktualisieren() {
+  clearTimeout(CL.z);
+  const box = $("clListe");
+  if (!box || !$("drawer").classList.contains("offen")) return; // Fenster geschlossen oder ein anderes offen
+  let r;
+  try { r = await api("/api/v1/claude"); } catch (e) { box.replaceChildren(h("li", { class: "hinweis" }, e.message)); return; }
+  const alle = r.befehle || [];
+  const g = alle.length ? alle[alle.length - 1].gespraech : 0;
+  const jetzt = alle.filter((b) => b.gespraech === g);
+  box.replaceChildren(...(jetzt.length ? jetzt.map(claudeEintrag) : [h("li", { class: "hinweis" }, "Noch kein Befehl. Sprich oder schreib, was Claude tun soll.")]));
+  if (r.laeuft) CL.z = setTimeout(claudeAktualisieren, 2000);
+}
+
+async function claudeFenster() {
+  const feld = h("textarea", { id: "clText", placeholder: "Nächster Befehl, Enter schickt ab", maxlength: "2000", rows: "2", "aria-label": "Nächster Befehl an Claude" });
+  const senden = (neu) => { const t = feld.value; feld.value = ""; claudeSenden(t, neu); };
+  feld.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); senden(false); } });
+  oeffnen(h("div", { class: "claude" },
+    h("div", { class: "d-kopf" }, h("h2", {}, "Claude"),
+      h("p", {}, "Claude arbeitet auf Martins Mac. Es bedient das CRM und die Bewerbungsordner. Es sendet nichts und reicht nichts ein.")),
+    h("ul", { class: "cl-liste", id: "clListe" }),
+    h("div", { class: "feld" }, feld),
+    h("div", { class: "d-aktionen" },
+      h("button", { class: "btn", type: "button", onclick: () => senden(false) }, "Senden"),
+      h("button", { class: "btn zweit", type: "button", title: "Claude vergisst das bisherige Gespräch", onclick: () => senden(true) }, "Als neues Gespräch senden"))));
+  await claudeAktualisieren();
+}
+
 async function vorgabeLoeschen(nr) {
   try { await api("/api/v1/vorgaben", { loeschen: nr }); if (S.vorgabe === nr) S.vorgabe = null; await laden(); }
   catch (e) { toast(e.message); }
@@ -709,21 +881,21 @@ function mikrofon() {
         if (e.results[i].isFinal) fertig += e.results[i][0].transcript;
         else zwischen += e.results[i][0].transcript;
       }
-      $("vorgabeText").value = (fertig + " " + zwischen).trim();
+      $("befehlText").value = (fertig + " " + zwischen).trim();
     };
     rec.onerror = (e) => toast(e.error === "not-allowed" ? "Mikrofon ist nicht freigegeben. Bitte im Fenster erlauben." : "Spracherkennung: " + e.error);
-    // Nie automatisch suchen: erst zeigen, was verstanden wurde, Martin bestätigt mit „Suchen“ oder Enter
+    // Nie ungesehen abschicken: erst zeigen, was verstanden wurde, Martin schickt mit „An Claude“ oder Enter
     rec.onend = () => {
       knopf.classList.remove("an");
       rec = null;
-      const feld = $("vorgabeText");
-      feld.placeholder = "Sag oder schreib, was ich suchen soll, zum Beispiel Broschüren, Erklärfilme, Websites für Museen";
-      if (fertig.trim()) { feld.focus(); toast("Verstanden: „" + fertig.trim() + "“. Mit Suchen bestätigen oder korrigieren."); }
+      const feld = $("befehlText");
+      feld.placeholder = PLATZHALTER;
+      if (fertig.trim()) { feld.focus(); toast("Verstanden: „" + fertig.trim() + "“. Mit Enter an Claude schicken oder korrigieren."); }
       else toast("Ich habe nichts verstanden. Bitte noch mal und etwas näher ans Mikrofon.");
     };
     knopf.classList.add("an");
-    $("vorgabeText").value = "";
-    $("vorgabeText").placeholder = "Ich höre zu …";
+    $("befehlText").value = "";
+    $("befehlText").placeholder = "Ich höre zu …";
     rec.start();
   });
 }
@@ -761,7 +933,9 @@ $("abruf").addEventListener("click", async () => {
     abrufStatus();
   } catch (e) { toast(e.message); }
 });
-$("vorgabeForm").addEventListener("submit", (e) => { e.preventDefault(); vorgabeSenden($("vorgabeText").value); });
+$("befehlForm").addEventListener("submit", (e) => { e.preventDefault(); claudeSenden($("befehlText").value); });
+$("claudeBtn").addEventListener("click", claudeFenster);
+$("firmaBtn").addEventListener("click", () => firmaFenster());
 $("such").addEventListener("input", (e) => { S.such = e.target.value; S.limit = 80; zeichnen(); });
 $("neuBtn").addEventListener("click", neuFormular);
 $("drawerClose").addEventListener("click", schliessen);

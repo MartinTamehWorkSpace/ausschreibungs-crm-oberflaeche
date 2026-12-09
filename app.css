@@ -254,6 +254,55 @@ button.chip:hover { color: var(--text); border-color: var(--line-2); }
 .punkte .x { color: var(--text-3); font-size: 15px; }
 .punkte .x:hover { color: var(--red); }
 .akte-kurz { font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.punkte li > label span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.punkte .hinw { font-size: 11.5px; color: var(--text-3); line-height: 1.4; text-decoration: none; }
+.punkte .fehlt { flex: none; max-width: 46%; padding: 3px 9px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent); color: var(--amber); font-size: 11px; text-align: left; line-height: 1.35; }
+.punkte .fehlt:hover { background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.unterlagen { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.unterlagen summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; }
+.unterlagen ul { list-style: none; margin: 8px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.unterlagen li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-2); }
+.unterlagen li small { color: var(--text-3); font-size: 11px; flex: none; }
+.hilfe li { align-items: center; }
+.hilfe .kopie { text-align: right; color: var(--text); font-size: 12.5px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--line-2); overflow-wrap: anywhere; }
+.hilfe .kopie:hover { border-color: var(--blue); }
+
+/* Claude Gespräch */
+.cl-liste { list-style: none; margin: 18px 0 14px; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.cl { display: flex; flex-direction: column; gap: 6px; }
+.cl-frage { align-self: flex-end; max-width: 88%; margin: 0; padding: 9px 13px; border-radius: 13px 13px 4px 13px; background: var(--blue-soft); border: 1px solid var(--ring); font-size: 13.5px; white-space: pre-wrap; }
+.cl-antwort { align-self: flex-start; max-width: 94%; margin: 0; padding: 10px 13px; border-radius: 13px 13px 13px 4px; background: var(--surface); border: 1px solid var(--line-2); font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-antwort.warte { color: var(--text-3); }
+.cl.fehler .cl-antwort { border-color: var(--red); }
+.cl-schritte { margin: 0; padding: 0 0 0 18px; font-size: 11.5px; color: var(--text-3); line-height: 1.5; }
+.cl small { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-3); }
+.cl small .x { color: var(--red); font-size: 11px; font-weight: 650; }
+
+/* Firma */
+.firma-stand { margin-top: 8px; font-size: 12.5px; color: var(--blue-ink); font-weight: 600; }
+.firma .d-kopf .chips { margin: 12px 0 0; }
+.firma-felder { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.firma .feld.ohne input { border-color: color-mix(in srgb, var(--amber) 45%, var(--line-2)); }
+.erkl-liste { display: flex; flex-direction: column; gap: 6px; }
+.erkl { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 10px; font-size: 13px; cursor: pointer; }
+.erkl input { accent-color: var(--green); width: 17px; height: 17px; flex: none; }
+.erkl:has(input:checked) { border-color: color-mix(in srgb, var(--green) 60%, transparent); }
+.ref { border: 1px solid var(--line-2); border-radius: 11px; padding: 10px 12px; margin-bottom: 8px; }
+.ref summary { display: flex; flex-direction: column; gap: 2px; cursor: pointer; font-size: 13px; }
+.ref summary small { color: var(--text-3); font-size: 11.5px; }
+.ref-form { margin-top: 12px; }
+.ref-felder { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.ref-felder .breit { grid-column: 1 / -1; }
+.nachweise { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nachweis { display: grid; grid-template-columns: 1fr auto 150px; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+.nachweis.fehlt { border-color: color-mix(in srgb, var(--amber) 45%, var(--line-2)); }
+.nachweis.abgelaufen { border-color: var(--red); }
+.nachweis.da { border-color: color-mix(in srgb, var(--green) 50%, var(--line-2)); }
+.nw-name { display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.nw-name small { font-size: 11.5px; color: var(--text-3); }
+.nachweis.abgelaufen small { color: var(--red); }
+.nachweis input[type=date] { border: 1px solid var(--line-2); border-radius: 9px; padding: 6px 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; }
+.btn.datei input { display: none; }
 @media (max-width: 900px) {
   .akte summary { grid-template-columns: 14px 1fr 1fr 1fr; gap: 10px 12px; padding: 12px 14px; }
   .akte-titel { grid-column: 2 / -1; }
@@ -372,7 +421,12 @@ body.mitarbeiter .geld { visibility: hidden; }
   .drawer { padding: 18px 16px 32px; }
   .btn { height: auto; min-height: 38px; padding: 8px 14px; line-height: 1.3; }
   .fakten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .zwei { grid-template-columns: 1fr; }
+  .zwei, .firma-felder, .ref-felder { grid-template-columns: 1fr; }
+  .nachweis { grid-template-columns: 1fr auto; }
+  .nachweis input[type=date] { grid-column: 1 / -1; }
+  .punkte li { flex-wrap: wrap; }
+  .punkte li > label { flex: 1 1 0; }
+  .punkte .fehlt { order: 3; flex: 0 1 calc(100% - 26px); max-width: none; margin-left: 26px; }
   .toast { max-width: calc(100vw - 24px); bottom: 16px; }
 }
 
