@@ -1,0 +1,401 @@
+"use strict";
+/* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
+
+const S = { daten: null, tab: "passend", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, such: "", limit: 80, offen: null };
+const AKTIV = ["vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet"];
+const GEWONNEN = ["projekt", "umsetzung", "uebergeben"];
+const PIPE = ["neu", "vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet", "projekt", "umsetzung", "uebergeben", "bezahlt"];
+const $ = (id) => document.getElementById(id);
+
+function h(tag, attrs, ...kinder) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") Object.assign(el.style, v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kinder.flat()) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+
+const euro = (n) => n == null ? "offen" : new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 }).format(n) + " €";
+const kurzEuro = (n) => n >= 1e6 ? (n / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
+  : n >= 1000 ? Math.round(n / 1000).toLocaleString("de-DE") + " Tsd. €" : euro(n);
+const datum = (s) => s ? new Date(s.slice(0, 10) + "T12:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+const stufeName = (id) => (S.daten.stufen.find((s) => s.id === id) || {}).name || id;
+
+async function api(pfad, daten) {
+  const opt = daten ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten) } : {};
+  const r = await fetch(pfad, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.fehler || "Fehler " + r.status);
+  return j;
+}
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toast.z);
+  toast.z = setTimeout(() => (t.hidden = true), 3800);
+}
+
+async function laden() {
+  S.daten = await api("/api/v1/daten");
+  zeichnen();
+  if (S.offen) {
+    const a = S.daten.auftraege.find((x) => x.id === S.offen);
+    if (a) detail(a, true);
+  }
+}
+
+/* ---------- Auswahl je Reiter ---------- */
+function imReiter(a, tab) {
+  switch (tab) {
+    case "passend": return a.stufe === "neu" && !a.ausschluss && a.gesamt >= 60;
+    case "neu": return a.neu && !a.ausschluss;
+    case "pipeline": return a.stufe !== "neu" && a.stufe !== "verworfen";
+    case "alle": return !a.ausschluss || a.stufe !== "neu";
+    case "aussortiert": return !!a.ausschluss && a.stufe === "neu" || a.stufe === "verworfen";
+    default: return true;
+  }
+}
+
+function gefiltert() {
+  const q = S.such.toLowerCase();
+  return S.daten.auftraege.filter((a) =>
+    (S.stufe ? a.stufe === S.stufe : imReiter(a, S.tab)) &&
+    (!S.schwerpunkt || a.schwerpunkt === S.schwerpunkt) &&
+    (!S.vorgabe || a.vorgaben.some((v) => v.id === S.vorgabe)) &&
+    (!S.plattform || a.plattform === S.plattform) &&
+    (!q || (a.titel + " " + a.auftraggeber + " " + a.ort + " " + a.plattform).toLowerCase().includes(q)));
+}
+
+/* ---------- Zeichnen ---------- */
+function zeichnen() {
+  const A = S.daten.auftraege;
+  const summe = (l) => l.reduce((s, a) => s + (a.volumen || 0), 0);
+  const passend = A.filter((a) => imReiter(a, "passend"));
+  const neu = A.filter((a) => imReiter(a, "neu"));
+  const aktiv = A.filter((a) => AKTIV.includes(a.stufe));
+  const gewonnen = A.filter((a) => GEWONNEN.includes(a.stufe));
+  const bezahlt = A.filter((a) => a.stufe === "bezahlt");
+
+  const tile = (titel, liste, sub, ziel) => h("button", { class: "tile", type: "button", onclick: () => { S.stufe = null; S.tab = ziel; zeichnen(); } },
+    h("h3", {}, titel), h("div", { class: "n" }, liste.length), h("div", { class: "v" }, "ca. " + kurzEuro(summe(liste))), h("div", { class: "s" }, sub));
+  $("tiles").replaceChildren(
+    tile("Neu", neu, "in den letzten 2 Tagen veröffentlicht", "neu"),
+    tile("Passend offen", passend, "Score ab 60, noch nicht bearbeitet", "passend"),
+    tile("In Arbeit", aktiv, "vorgemerkt bis beantwortet", "pipeline"),
+    tile("Gewonnen", gewonnen, "Projekt, Umsetzung, übergeben", "pipeline"),
+    tile("Bezahlt", bezahlt, "auf dem Konto", "pipeline"));
+
+  $("pipe").replaceChildren(...PIPE.map((id) => {
+    const l = A.filter((a) => a.stufe === id && (id !== "neu" || imReiter(a, "passend")));
+    return h("button", { class: "stage" + (S.stufe === id ? " aktiv" : ""), type: "button", title: id === "neu" ? "Neu und passend" : "",
+      onclick: () => { S.stufe = S.stufe === id ? null : id; S.limit = 80; zeichnen(); } },
+      h("div", { class: "k" }, h("span", { class: "led" + (l.length ? "" : " aus") }), stufeName(id)),
+      h("div", { class: "n" }, l.length), h("div", { class: "v" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
+  }));
+
+  const tabs = [["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
+  $("tabs").replaceChildren(...tabs.map(([id, name]) => {
+    const z = id === "plattformen" ? new Set(A.map((a) => a.plattform)).size : A.filter((a) => imReiter(a, id)).length;
+    return h("button", { class: "tab" + (!S.stufe && S.tab === id ? " aktiv" : ""), role: "tab", type: "button",
+      onclick: () => { S.tab = id; S.stufe = null; S.limit = 80; zeichnen(); } }, name, h("span", { class: "z" }, z));
+  }));
+
+  $("schwerpunkte").replaceChildren(...S.daten.schwerpunkte.map((s) => {
+    const n = A.filter((a) => a.schwerpunkt === s && imReiter(a, S.tab)).length;
+    return h("button", { class: "chip" + (S.schwerpunkt === s ? " an" : ""), type: "button",
+      onclick: () => { S.schwerpunkt = S.schwerpunkt === s ? null : s; zeichnen(); } }, s, h("span", {}, n));
+  }));
+  $("vorgaben").replaceChildren(...S.daten.vorgaben.map((v) => h("span", { class: "chip vg" + (S.vorgabe === v.nr ? " an" : "") },
+    h("button", { type: "button", title: "Suchwörter: " + v.woerter.join(", "),
+      onclick: () => { S.vorgabe = S.vorgabe === v.nr ? null : v.nr; S.tab = "alle"; S.stufe = null; zeichnen(); } },
+      "🎙 " + v.woerter.join(", ") + " (" + A.filter((a) => a.vorgaben.some((x) => x.id === v.nr)).length + ")"),
+    h("button", { class: "x", type: "button", title: "Vorgabe löschen", onclick: () => vorgabeLoeschen(v.nr) }, "×"))));
+  if (S.plattform) $("vorgaben").append(h("span", { class: "chip an" }, "Plattform: " + S.plattform,
+    h("button", { class: "x", type: "button", onclick: () => { S.plattform = null; zeichnen(); } }, "×")));
+
+  const pf = !S.stufe && S.tab === "plattformen";
+  $("thead").hidden = pf;
+  if (pf) return plattformen();
+  const liste = gefiltert();
+  const mehr = liste.length > S.limit ? h("button", { class: "mehr", type: "button", onclick: () => { S.limit += 120; zeichnen(); } },
+    "Weitere " + Math.min(120, liste.length - S.limit) + " von " + (liste.length - S.limit) + " anzeigen") : [];
+  $("liste").replaceChildren(...liste.slice(0, S.limit).map(zeile), ...[mehr].flat());
+  $("leer").hidden = liste.length > 0;
+  $("leer").textContent = S.vorgabe ? "Zu dieser Vorgabe gibt es in den letzten " + S.daten.tage + " Tagen noch keinen Auftrag. Jeder neue Abruf prüft sie automatisch mit."
+    : S.tab === "neu" ? "In den letzten 2 Tagen ist nichts Passendes dazugekommen." : "Keine Aufträge mit diesem Filter.";
+  $("fuss").textContent = S.daten.gelesen.toLocaleString("de-DE") + " Dienstleistungsmeldungen der letzten " + S.daten.tage +
+    " Tage gelesen, " + A.length + " relevant. Quellen: Datenservice Öffentlicher Einkauf des Bundes (alle angeschlossenen Vergabeplattformen) und service.bund.de. Volumen mit „ca.“ ist geschätzt.";
+}
+
+function balken(wert, name) {
+  const k = wert >= 75 ? "" : wert >= 50 ? " mid" : " low";
+  const b = h("b");
+  b.style.width = wert + "%";
+  return h("div", { class: "bar" + k, title: name }, wert + " / 100", h("i", {}, b));
+}
+
+function fristZelle(a) {
+  if (!a.frist) return h("div", { class: "frist" }, "prüfen", h("small", {}, "keine Angabe"));
+  const t = a.frist_tage;
+  const k = t != null && t <= 3 ? " knapp" : t != null && t <= 10 ? " bald" : "";
+  return h("div", { class: "frist" + k }, datum(a.frist), h("small", {}, t < 0 ? "abgelaufen" : t === 0 ? "heute" : "noch " + t + " Tage"));
+}
+
+function zeile(a) {
+  const sc = h("div", { class: "score" }, h("b", {}, a.gesamt));
+  sc.style.setProperty("--p", a.gesamt);
+  sc.style.setProperty("--c", a.ausschluss ? "var(--red)" : a.gesamt >= 75 ? "var(--blue)" : a.gesamt >= 55 ? "var(--amber)" : "var(--red)");
+  return h("div", { class: "zeile" + (a.ausschluss && a.stufe === "neu" ? " raus" : ""), role: "button", tabindex: "0",
+    onclick: () => detail(a), onkeydown: (e) => { if (e.key === "Enter") detail(a); } },
+    sc,
+    h("div", { class: "titel" },
+      h("div", { class: "t" }, a.neu ? h("span", { class: "neu-badge" }, "NEU") : null, h("span", {}, a.titel)),
+      h("small", {}, [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
+    h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
+    balken(a.fit, "Portfolio Fit"),
+    balken(a.umsetzung, "Technische Umsetzung"),
+    h("div", { class: "vol" }, a.volumen ? (a.volumen_geschaetzt ? "ca. " : "") + kurzEuro(a.volumen) : "offen", h("small", {}, a.wert_info || (a.volumen_geschaetzt ? "Schätzung" : "laut Meldung"))),
+    fristZelle(a),
+    h("div", { class: "platt", title: a.plattform }, a.plattform),
+    h("div", { class: "stufe" }, h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)), a.verantwortlich ? h("small", {}, a.verantwortlich) : null));
+}
+
+function plattformen() {
+  const gruppen = {};
+  for (const a of S.daten.auftraege) {
+    const g = (gruppen[a.plattform] ||= { alle: 0, passend: 0, pipeline: 0, vol: 0 });
+    g.alle++;
+    if (imReiter(a, "passend")) { g.passend++; g.vol += a.volumen || 0; }
+    if (imReiter(a, "pipeline")) g.pipeline++;
+  }
+  const namen = Object.keys(gruppen).sort((x, y) => gruppen[y].passend - gruppen[x].passend || gruppen[y].alle - gruppen[x].alle);
+  $("liste").replaceChildren(h("div", { class: "plattformen" }, namen.map((n) => {
+    const g = gruppen[n];
+    return h("button", { class: "pf", type: "button", onclick: () => { S.plattform = n; S.tab = "alle"; zeichnen(); } },
+      h("b", {}, n),
+      h("div", { class: "n" }, h("span", { class: "blau" }, h("b", {}, g.passend), "passend"), h("span", {}, h("b", {}, g.alle), "relevant"), h("span", {}, h("b", {}, g.pipeline), "in Pipeline")),
+      h("small", {}, g.vol ? "Passendes Volumen ca. " + kurzEuro(g.vol) : "Noch nichts Passendes"));
+  })));
+  $("leer").hidden = namen.length > 0;
+  $("leer").textContent = "Noch keine Daten, bitte Aktualisieren drücken.";
+}
+
+/* ---------- Seitenfenster ---------- */
+function oeffnen(inhalt) {
+  $("drawerInhalt").replaceChildren(inhalt);
+  $("drawer").classList.add("offen");
+  $("drawer").setAttribute("aria-hidden", "false");
+  $("scrim").hidden = false;
+  document.body.classList.add("offen");
+}
+function schliessen() {
+  $("drawer").classList.remove("offen");
+  $("drawer").setAttribute("aria-hidden", "true");
+  $("scrim").hidden = true;
+  document.body.classList.remove("offen");
+  S.offen = null;
+}
+
+async function speichern(id, feld, wert) {
+  try {
+    await api("/api/v1/crm", { id, [feld]: wert });
+    await laden();
+  } catch (e) { toast(e.message); }
+}
+
+function detail(a, still) {
+  S.offen = a.id;
+  const skala = (name, wert, text) => {
+    const em = h("em");
+    em.style.width = wert + "%";
+    return h("div", { class: "skala" }, h("span", {}, name), h("b", {}, wert), h("i", {}, em), h("div", { class: "hinweis" }, text));
+  };
+  const notiz = h("textarea", { placeholder: "Notizen, Rückfragen, Absprachen mit Lukas …" });
+  notiz.value = a.notiz || "";
+  notiz.addEventListener("blur", () => { if (notiz.value !== (a.notiz || "")) speichern(a.id, "notiz", notiz.value); });
+  const wert = h("input", { inputmode: "numeric", placeholder: a.volumen ? String(Math.round(a.volumen)) : "z. B. 12000" });
+  wert.addEventListener("change", () => speichern(a.id, "wert_manuell", wert.value));
+  const neuP = h("input", { placeholder: "Name eintragen", maxlength: "40" });
+  neuP.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter" || !neuP.value.trim()) return;
+    try { await api("/api/v1/personen", { name: neuP.value.trim() }); await speichern(a.id, "verantwortlich", neuP.value.trim()); }
+    catch (err) { toast(err.message); }
+  });
+  const verlauf = h("ul", { class: "verlauf" });
+  api("/api/v1/verlauf/" + encodeURIComponent(a.id)).then((l) => verlauf.replaceChildren(...(l.length ? l : [{ zeit: "", was: "Noch keine Änderungen" }])
+    .map((v) => h("li", {}, h("span", {}, v.zeit ? datum(v.zeit) + " " + v.zeit.slice(11, 16) : ""), v.was)))).catch(() => {});
+
+  const inhalt = h("div", {},
+    h("div", { class: "d-kopf" },
+      h("div", { class: "chips" }, h("span", { class: "chip an" }, a.schwerpunkt), a.ausschluss ? h("span", { class: "chip aus" }, "Aussortiert: " + a.ausschluss) : null,
+        h("span", { class: "chip" }, a.plattform), a.neu ? h("span", { class: "chip an" }, "Neu") : null),
+      h("h2", {}, a.titel),
+      h("p", {}, [a.auftraggeber, a.ort].filter(Boolean).join(", "))),
+    h("div", { class: "d-aktionen" },
+      a.link ? h("a", { class: "btn", href: a.link, target: "_blank", rel: "noopener noreferrer" }, "Ausschreibung öffnen ↗") : null,
+      a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "vorgemerkt") }, "Vormerken") : null,
+      a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Verwerfen") : null),
+    h("div", { class: "d-sek" }, h("h4", {}, "Bewertung"),
+      h("div", { class: "skalen" },
+        skala("Gesamt", a.gesamt, "Fit, Umsetzung und Frist"),
+        skala("Portfolio Fit", a.fit, "Wie gut es zu dem passt, was wir heute bauen"),
+        skala("Technische Umsetzung", a.umsetzung, "Wie schnell wir es selbst liefern")),
+      h("ul", { class: "gruende" },
+        a.stichworte.map((w) => h("li", { class: "chip" }, "Treffer: " + w)),
+        a.vorgaben.map((v) => h("li", { class: "chip vg" }, "🎙 " + v.text)),
+        a.gruende.map((g) => h("li", { class: "chip" + (/Betrieb|groß|knapp|TYPO3|Schnittstellen/.test(g) ? " aus" : "") }, g)))),
+    h("div", { class: "d-sek" }, h("h4", {}, "Eckdaten"),
+      h("div", { class: "fakten" },
+        h("div", { class: "fakt" }, h("span", {}, "Volumen"), h("b", {}, (a.volumen_geschaetzt ? "ca. " : "") + euro(a.volumen))),
+        h("div", { class: "fakt" }, h("span", {}, "Abgabefrist"), h("b", {}, a.frist ? datum(a.frist) + (a.frist.length > 10 ? " " + a.frist.slice(11, 16) : "") : "prüfen")),
+        h("div", { class: "fakt" }, h("span", {}, "Veröffentlicht"), h("b", {}, datum(a.veroeffentlicht) || "offen")),
+        h("div", { class: "fakt" }, h("span", {}, "Plattform"), h("b", {}, a.plattform)),
+        h("div", { class: "fakt" }, h("span", {}, "Quelle"), h("b", {}, a.quelle)),
+        h("div", { class: "fakt" }, h("span", {}, "CPV"), h("b", {}, a.cpv || "offen")))),
+    h("div", { class: "d-sek" }, h("h4", {}, "Stufe"),
+      h("div", { class: "stufenwahl" }, S.daten.stufen.map((s) =>
+        h("button", { type: "button", class: a.stufe === s.id ? "an" : "", onclick: () => speichern(a.id, "stufe", s.id) }, s.name)))),
+    h("div", { class: "d-sek" }, h("h4", {}, "Wer setzt um"),
+      h("div", { class: "personen" },
+        S.daten.personen.map((p) => h("span", { class: "chip" + (a.verantwortlich === p ? " an" : "") },
+          h("button", { type: "button", onclick: () => speichern(a.id, "verantwortlich", a.verantwortlich === p ? "" : p) }, p),
+          h("button", { class: "x", type: "button", title: p + " aus der Liste nehmen", onclick: async () => {
+            try { await api("/api/v1/personen", { name: p, loeschen: true }); await laden(); } catch (e) { toast(e.message); }
+          } }, "×"))),
+        h("span", { class: "neuP" }, neuP))),
+    h("div", { class: "d-sek" }, h("h4", {}, "Volumen und Notizen"),
+      h("div", { class: "feld" }, h("label", {}, "Echtes Volumen in Euro, sobald bekannt"), wert),
+      h("div", { class: "feld" }, h("label", {}, "Notiz (speichert beim Verlassen des Feldes)"), notiz)),
+    a.beschreibung ? h("div", { class: "d-sek" }, h("h4", {}, "Beschreibung aus der Meldung"), h("div", { class: "beschr" }, a.beschreibung)) : null,
+    h("div", { class: "d-sek" }, h("h4", {}, "Verlauf"), verlauf));
+  if (still && $("drawer").classList.contains("offen")) {
+    const y = $("drawer").scrollTop;
+    $("drawerInhalt").replaceChildren(inhalt);
+    $("drawer").scrollTop = y;
+  } else oeffnen(inhalt);
+}
+
+function neuFormular() {
+  const f = {};
+  const feld = (name, label, attrs) => h("div", { class: "feld" }, h("label", { for: "f-" + name }, label), (f[name] = h("input", Object.assign({ id: "f-" + name }, attrs || {}))));
+  const form = h("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/v1/manuell", Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value])));
+      toast("Auftrag angelegt und vorgemerkt");
+      S.offen = r.id;
+      S.tab = "pipeline";
+      await laden();
+    } catch (err) { toast(err.message); }
+  } },
+    h("div", { class: "d-kopf" }, h("h2", {}, "Auftrag von Hand anlegen"), h("p", {}, "Für Funde von Lukas, aus Mails oder von Plattformen ohne offene Daten.")),
+    h("div", { class: "d-sek" },
+      feld("titel", "Titel", { required: true, maxlength: "300" }),
+      feld("auftraggeber", "Auftraggeber", { maxlength: "200" }),
+      h("div", { class: "zwei" }, feld("wert", "Volumen in Euro", { inputmode: "numeric" }), feld("frist", "Abgabefrist", { type: "date" })),
+      feld("plattform", "Plattform", { maxlength: "80", placeholder: "z. B. evergabe.de" }),
+      feld("link", "Link zur Ausschreibung", { type: "url", maxlength: "600" }),
+      h("div", { class: "feld" }, h("label", { for: "f-beschreibung" }, "Beschreibung"), (f.beschreibung = h("textarea", { id: "f-beschreibung", maxlength: "4000" }))),
+      h("button", { class: "btn", type: "submit" }, "Anlegen")));
+  oeffnen(form);
+  setTimeout(() => f.titel.focus(), 250);
+}
+
+/* ---------- Vorgaben mit Mikrofon ---------- */
+async function vorgabeSenden(text) {
+  text = (text || "").trim();
+  if (!text) return;
+  try {
+    const r = await api("/api/v1/vorgaben", { text });
+    $("vorgabeText").value = "";
+    toast("Suche nach: " + r.woerter.join(", ") + ". Trefferliste ist gefiltert.");
+    S.vorgabe = r.nr; S.tab = "alle"; S.stufe = null; S.schwerpunkt = null;
+    await laden();
+    abrufStatus();
+  } catch (e) { toast(e.message); }
+}
+async function vorgabeLoeschen(nr) {
+  try { await api("/api/v1/vorgaben", { loeschen: nr }); if (S.vorgabe === nr) S.vorgabe = null; await laden(); }
+  catch (e) { toast(e.message); }
+}
+
+function mikrofon() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const knopf = $("mic");
+  if (!SR) { knopf.addEventListener("click", () => toast("Spracherkennung gibt es nur im Chrome Fenster. Alternativ Diktat mit 2 Mal fn.")); return; }
+  let rec = null;
+  knopf.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = "de-DE";
+    rec.interimResults = true;
+    rec.continuous = false;
+    let fertig = "";
+    rec.onresult = (e) => {
+      let zwischen = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) fertig += e.results[i][0].transcript;
+        else zwischen += e.results[i][0].transcript;
+      }
+      $("vorgabeText").value = (fertig + " " + zwischen).trim();
+    };
+    rec.onerror = (e) => toast(e.error === "not-allowed" ? "Mikrofon ist nicht freigegeben. Bitte im Fenster erlauben." : "Spracherkennung: " + e.error);
+    rec.onend = () => { knopf.classList.remove("an"); rec = null; if (fertig.trim()) vorgabeSenden(fertig); };
+    knopf.classList.add("an");
+    $("vorgabeText").value = "";
+    $("vorgabeText").placeholder = "Ich höre zu …";
+    rec.start();
+  });
+}
+
+/* ---------- Abruf ---------- */
+async function abrufStatus() {
+  let st;
+  try { st = await api("/api/v1/status"); } catch { $("sync").className = "sync fehler"; $("syncText").textContent = "Server aus"; return; }
+  const laeuft = st.laeuft;
+  $("abrufLed").className = "led" + (laeuft ? " laeuft" : "");
+  $("abrufText").textContent = laeuft ? "Lädt " + st.fertig + " / " + st.gesamt : "Aktualisieren";
+  $("progress").hidden = !laeuft;
+  $("progressBar").style.width = (st.gesamt ? (100 * st.fertig) / st.gesamt : 0) + "%";
+  $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : "");
+  const zuletzt = S.daten && S.daten.zuletzt;
+  $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : zuletzt ? "Stand " + datum(zuletzt) + " " + zuletzt.slice(11, 16) : "noch kein Abruf";
+  if (laeuft) {
+    clearTimeout(abrufStatus.z);
+    abrufStatus.z = setTimeout(async () => { abrufStatus.war = true; await abrufStatus(); }, 1500);
+  } else if (abrufStatus.war) {
+    abrufStatus.war = false;
+    await laden();
+    $("syncText").textContent = "Stand " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    if (st.neu) toast(st.neu + " Meldungen eingelesen");
+  }
+}
+
+/* ---------- Start ---------- */
+$("abruf").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/v1/abruf", {});
+    if (!r.gestartet && !r.status.laeuft) toast("Gerade erst aktualisiert, in 1 Minute wieder möglich");
+    abrufStatus.war = true;
+    abrufStatus();
+  } catch (e) { toast(e.message); }
+});
+$("vorgabeForm").addEventListener("submit", (e) => { e.preventDefault(); vorgabeSenden($("vorgabeText").value); });
+$("such").addEventListener("input", (e) => { S.such = e.target.value; S.limit = 80; zeichnen(); });
+$("neuBtn").addEventListener("click", neuFormular);
+$("drawerClose").addEventListener("click", schliessen);
+$("scrim").addEventListener("click", schliessen);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") schliessen(); });
+mikrofon();
+laden().then(abrufStatus).catch((e) => { $("leer").hidden = false; $("leer").textContent = "Server nicht erreichbar: " + e.message; });
+setInterval(() => { if (!document.hidden && !S.offen) laden().catch(() => {}); }, 120000);
