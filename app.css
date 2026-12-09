@@ -177,6 +177,20 @@ button.chip:hover { color: var(--text); border-color: var(--line-2); }
 .titel .t span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titel small { display: block; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tempo-badge { display: inline-block; margin-right: 8px; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; color: var(--blue-ink); border: 1px solid var(--blue); background: rgba(61,139,255,.16); box-shadow: 0 0 10px rgba(61,139,255,.35); }
+/* Unterlagenprüfung: Ampel in der Zeile und Befunde im Seitenfenster */
+.pruef-badge { display: inline-block; margin-right: 8px; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; border: 1px solid; }
+.pruef-badge.gruen, .pruef-kopf.gruen { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.pruef-badge.gelb, .pruef-kopf.gelb { color: var(--amber); border-color: var(--amber); background: rgba(245,183,72,.12); }
+.pruef-badge.rot, .pruef-kopf.rot { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+.pruef-kopf { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 4px 10px; border-radius: 8px; border: 1px solid; margin: 0 0 10px; }
+.befunde { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.befunde li { padding: 9px 12px; border-radius: 10px; border-left: 3px solid var(--text-3); background: rgba(255,255,255,.03); display: grid; gap: 4px; }
+.befunde li.rot { border-left-color: var(--red); }
+.befunde li.gelb { border-left-color: var(--amber); }
+.befunde li.info { border-left-color: var(--blue); }
+.befunde b { font-size: 13px; }
+.befunde small { font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.befunde small i { color: var(--text-3); font-style: normal; margin-left: 4px; }
 .neu-badge { flex: none; font-size: 10px; font-weight: 750; letter-spacing: .08em; padding: 1px 6px; border-radius: 5px; background: var(--blue); color: #fff; }
 .bar { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .bar i { display: block; height: 5px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }

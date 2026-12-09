@@ -293,6 +293,7 @@ function zeile(a) {
     h("div", { class: "titel" },
       h("div", { class: "t" }, a.neu ? h("span", { class: "neu-badge" }, "NEU") : null, h("span", {}, a.titel)),
       h("small", {}, a.schnell ? h("span", { class: "tempo-badge", title: "In 1 Woche übergeben, ohne Termine vor Ort" }, "⚡ ca. " + a.arbeitstage + " Arbeitstage") : null,
+        pruefMarke(a),
         [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
     h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
     balken(a.fit, "Portfolio Fit"),
@@ -398,6 +399,42 @@ function bewerbungen() {
   $("leer").textContent = "Noch keine Bewerbung. Öffne einen Auftrag und drücke „Bewerben“, dann entsteht der Ordner in OneDrive mit allen Unterlagen.";
 }
 
+/* ---------- Unterlagenprüfung ---------- */
+const AMPEL = { rot: "Unterlagen: scheitert", gelb: "Unterlagen: Haken", gruen: "Unterlagen geprüft", offen: "Unterlagen offen" };
+function pruefMarke(a) {
+  const p = a.pruefung;
+  if (!p || p.ampel === "offen") return null;
+  const n = p.befunde.filter((f) => f.stufe === p.ampel).length;
+  return h("span", { class: "pruef-badge " + p.ampel, title: p.befunde.map((f) => f.text).join(", ") || "Keine Haken gefunden" },
+    p.ampel === "gruen" ? "✓ Unterlagen ok" : p.ampel === "rot" ? "✕ " + p.befunde[0].text : "! " + n + " Haken");
+}
+function pruefBlock(a) {
+  const p = a.pruefung;
+  const auto = /\/(VMPSatellite|Satellite)\/(notice|public\/company\/project)\/CX/.test(a.link || "");
+  const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
+  const knopf = h("button", { class: "btn zweit", type: "button" }, p && p.ampel !== "offen" ? "Neu prüfen" : "Unterlagen jetzt prüfen");
+  knopf.addEventListener("click", async () => {
+    knopf.disabled = true;
+    knopf.textContent = "Lese Unterlagen …";
+    try {
+      const r = await api("/api/v1/pruefen", { id: a.id, link: link.value.trim() });
+      toast(r.pruefung.fehler || AMPEL[r.pruefung.ampel] + ", " + r.pruefung.dateien + " Dateien gelesen");
+      await laden();
+    } catch (err) { toast(err.message); knopf.disabled = false; knopf.textContent = "Unterlagen jetzt prüfen"; }
+  });
+  const liste = p ? p.befunde.map((f) => h("li", { class: f.stufe },
+    h("b", {}, f.text),
+    ...f.belege.map((b) => h("small", {}, "„" + b.satz + "“ ", h("i", {}, b.datei))))) : [];
+  return h("div", { class: "d-sek" }, h("h4", {}, "Unterlagenprüfung"),
+    p ? h("p", { class: "pruef-kopf " + p.ampel }, AMPEL[p.ampel] + (p.dateien ? ", " + p.dateien + " Dateien gelesen am " + datum(p.geprueft) : "")) : null,
+    p && p.fehler ? h("p", { class: "hinweis" }, p.fehler) : null,
+    liste.length ? h("ul", { class: "befunde" }, ...liste) : p && p.ampel === "gruen" ? h("p", { class: "hinweis" }, "Kein KI Verbot, keine Mindestreferenzen, kein Mindestumsatz, keine Termine vor Ort gefunden.") : null,
+    !p ? h("p", { class: "hinweis" }, auto ? "Das CRM prüft die Unterlagen beim nächsten Lauf selbst oder jetzt auf Klick." :
+      "Diese Plattform gibt die Unterlagen nicht frei heraus. Link zur Ausschreibung auf einem Vergabemarktplatz der Länder oder DTVP eintragen, dann prüft das CRM.") : null,
+    auto ? null : h("div", { class: "feld" }, link),
+    h("div", { class: "d-aktionen" }, knopf));
+}
+
 function bewerbenBlock(a) {
   const k = akteVon(a.id);
   if (k) return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
@@ -482,6 +519,7 @@ function detail(a, still) {
       a.link ? h("a", { class: "btn", href: a.link, target: "_blank", rel: "noopener noreferrer" }, "Ausschreibung öffnen ↗") : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "vorgemerkt") }, "Vormerken") : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Verwerfen") : null),
+    pruefBlock(a),
     bewerbenBlock(a),
     h("div", { class: "d-sek" }, h("h4", {}, "Bewertung"),
       h("div", { class: "skalen" },
