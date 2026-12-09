@@ -337,5 +337,44 @@ body.mitarbeiter .geld { visibility: hidden; }
   .oben { grid-template-columns: 1fr; }
 }
 
+/* Mobilgerät: Kopf in 2 Reihen, Kacheln 2 nebeneinander, Aufträge als Karten */
+@media (max-width: 700px) {
+  .wrap { padding: 0 12px; }
+  .top .wrap { height: auto; flex-wrap: wrap; gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+  .brand { flex: 1; min-width: 0; }
+  .brand .app { font-size: 12px; letter-spacing: .08em; }
+  .vorgabe { order: 5; flex: 1 1 100%; max-width: none; height: 42px; }
+  .cmd { height: 36px; padding: 0 11px; font-size: 10.5px; letter-spacing: .05em; }
+  .sync { order: 6; flex: 1 1 100%; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .ich { gap: 6px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .tile { padding: 12px 13px 13px; }
+  .tile .n { font-size: 26px; }
+  .tile .s { display: none; }
+  .oben { gap: 12px; margin: 12px 0; }
+  .panel { padding: 14px; }
+  .karte { min-height: 240px; }
+  .laender { grid-template-columns: 1fr; }
+  .card { padding: 4px 12px 12px; }
+  .tabs { margin: 0 -12px; padding: 10px 12px 12px; }
+  .such { width: 100%; }
+  .filters .chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 2px; scrollbar-width: none; }
+  .filters .chips .chip { flex: none; }
+  .thead { display: none; }
+  .zeile { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 4px; align-items: start; }
+  .zeile > :nth-child(3), .zeile > :nth-child(4), .zeile > :nth-child(5), .zeile > :nth-child(8) { display: none; }
+  .zeile > :nth-child(1) { grid-row: span 2; }
+  .zeile > :nth-child(9) { grid-column: 3; grid-row: 1; align-items: flex-end; }
+  .zeile > :nth-child(6) { grid-column: 2; grid-row: 2; }
+  .zeile > :nth-child(7) { grid-column: 3; grid-row: 2; text-align: right; }
+  .titel .t { align-items: flex-start; }
+  .titel .t span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .drawer { padding: 18px 16px 32px; }
+  .btn { height: auto; min-height: 38px; padding: 8px 14px; line-height: 1.3; }
+  .fakten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zwei { grid-template-columns: 1fr; }
+  .toast { max-width: calc(100vw - 24px); bottom: 16px; }
+}
+
 /* Ganz am Ende, damit hidden jede Anzeigeregel darüber schlägt */
 [hidden] { display: none; }
