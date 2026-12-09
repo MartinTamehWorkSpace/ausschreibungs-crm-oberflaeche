@@ -401,6 +401,9 @@ function bewerbungen() {
 
 /* ---------- Unterlagenprüfung ---------- */
 const AMPEL = { rot: "Unterlagen: scheitert", gelb: "Unterlagen: Haken", gruen: "Unterlagen geprüft", offen: "Unterlagen offen" };
+// Plattformen, deren Unterlagen das CRM selbst lädt: Ländermarktplätze und DTVP, Vergabemanager, Meldungen von service.bund.de
+const FREI = /\/(VMPSatellite|Satellite)\/(notice|public\/company\/project)\/CX|\/NetServer\/(PublicationControllerServlet|TenderingProcedureDetails)\?|\/\/(www\.)?service\.bund\.de\//;
+const plattformLink = (a) => (a.pruefung && a.pruefung.link) || a.link;
 function pruefMarke(a) {
   const p = a.pruefung;
   if (!p || p.ampel === "offen") return null;
@@ -410,7 +413,7 @@ function pruefMarke(a) {
 }
 function pruefBlock(a) {
   const p = a.pruefung;
-  const auto = /\/(VMPSatellite|Satellite)\/(notice|public\/company\/project)\/CX/.test(a.link || "");
+  const auto = FREI.test(a.link || "") && !(p && p.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
   const knopf = h("button", { class: "btn zweit", type: "button" }, p && p.ampel !== "offen" ? "Neu prüfen" : "Unterlagen jetzt prüfen");
   knopf.addEventListener("click", async () => {
@@ -428,9 +431,11 @@ function pruefBlock(a) {
   return h("div", { class: "d-sek" }, h("h4", {}, "Unterlagenprüfung"),
     p ? h("p", { class: "pruef-kopf " + p.ampel }, AMPEL[p.ampel] + (p.dateien ? ", " + p.dateien + " Dateien gelesen am " + datum(p.geprueft) : "")) : null,
     p && p.fehler ? h("p", { class: "hinweis" }, p.fehler) : null,
+    p && p.link ? h("p", { class: "hinweis" }, "Gefunden auf der Vergabeplattform: ",
+      h("a", { href: p.link, target: "_blank", rel: "noopener noreferrer" }, new URL(p.link).hostname + " ↗")) : null,
     liste.length ? h("ul", { class: "befunde" }, ...liste) : p && p.ampel === "gruen" ? h("p", { class: "hinweis" }, "Kein KI Verbot, keine Mindestreferenzen, kein Mindestumsatz, keine Termine vor Ort gefunden.") : null,
     !p ? h("p", { class: "hinweis" }, auto ? "Das CRM prüft die Unterlagen beim nächsten Lauf selbst oder jetzt auf Klick." :
-      "Diese Plattform gibt die Unterlagen nicht frei heraus. Link zur Ausschreibung auf einem Vergabemarktplatz der Länder oder DTVP eintragen, dann prüft das CRM.") : null,
+      "Diese Plattform gibt die Unterlagen nicht frei heraus. Link zur Ausschreibung auf einem Vergabemarktplatz der Länder, DTVP oder einem Vergabemanager eintragen, dann prüft das CRM.") : null,
     auto ? null : h("div", { class: "feld" }, link),
     h("div", { class: "d-aktionen" }, knopf));
 }
@@ -442,9 +447,9 @@ function bewerbenBlock(a) {
     h("div", { class: "d-aktionen" },
       h("button", { class: "btn", type: "button", onclick: () => ordnerAuf(a.id) }, "Ordner öffnen"),
       h("button", { class: "btn zweit", type: "button", onclick: () => { schliessen(); S.tab = "bewerbungen"; S.stufe = null; S.auf.add(a.id); zeichnen(); } }, "Zur Bewerbung")));
-  const auto = /\/(VMPSatellite|Satellite)\/(notice|public\/company\/project)\/CX/.test(a.link || "");
+  const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
-  const kurz = h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
+  const kurz =h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
   const knopf = h("button", { class: "btn", type: "button" }, "📁 Bewerben: Ordner anlegen und Unterlagen laden");
   knopf.addEventListener("click", async () => {
     knopf.disabled = true;
