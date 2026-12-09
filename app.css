@@ -57,6 +57,35 @@ a { color: inherit; text-decoration: none; }
 
 main.wrap { padding-top: 22px; padding-bottom: 40px; }
 
+/* Oberer Bereich: Karte links, Kennzahlen und Pipeline rechts */
+.oben { display: grid; grid-template-columns: minmax(420px, 36%) minmax(0, 1fr); gap: var(--gap); margin-bottom: var(--gap); align-items: stretch; }
+.rechts { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.kartecard { background: radial-gradient(120% 80% at 60% 30%, rgba(61,139,255,.10), rgba(61,139,255,0) 70%), var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: inset 0 2px 0 var(--blue), var(--shadow); padding: 14px 16px 12px; display: flex; flex-direction: column; min-width: 0; }
+.khead { display: flex; align-items: baseline; gap: 10px; }
+.khead h2 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.khead span { margin-left: auto; font-size: 12px; color: var(--blue-ink); font-weight: 600; white-space: nowrap; }
+.karte { flex: 1; min-height: 420px; display: grid; place-items: center; }
+.karte svg { width: 100%; height: 100%; max-height: 560px; overflow: visible; }
+.land { fill: #2d3138; stroke: #4a515c; stroke-width: 1.2; cursor: pointer; transition: fill .15s; }
+.land:hover { fill: #34404f; }
+.land.hat { fill: #2b3442; }
+.land.an { fill: #24406b; stroke: var(--blue); stroke-width: 1.8; }
+.nadel { cursor: pointer; }
+.nadel circle.kern { stroke: #0f1420; stroke-width: 1.2; transition: r .12s; }
+.nadel circle.hof { opacity: .28; }
+.nadel:hover circle.kern { stroke: #fff; stroke-width: 1.8; }
+.nadel.an circle.kern { stroke: #fff; stroke-width: 2.4; }
+.nadel text { font-size: 9px; font-weight: 800; fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.klegende { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--text-3); margin-top: 6px; }
+.klegende span { display: inline-flex; align-items: center; gap: 6px; }
+.klegende .khint { margin-left: auto; }
+.klegende .p { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.p.hoch { background: var(--blue); box-shadow: 0 0 8px var(--blue-glow); }
+.p.mittel { background: var(--amber); }
+.p.tief { background: var(--red); }
+.zeile.blitz { animation: blitz 1.6s ease-out; }
+@keyframes blitz { 0%, 30% { background: var(--blue-soft); box-shadow: inset 3px 0 0 var(--blue); } 100% { background: transparent; } }
+
 /* Kennzahlen */
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); }
 .tile { text-align: left; background: linear-gradient(180deg, rgba(61,139,255,.07), rgba(61,139,255,0) 90px), var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 15px 18px 16px; box-shadow: inset 0 2px 0 var(--blue), var(--shadow); transition: border-color .15s, box-shadow .15s; min-width: 0; }
@@ -67,7 +96,16 @@ main.wrap { padding-top: 22px; padding-bottom: 40px; }
 .tile .s { margin-top: 2px; font-size: 11.5px; color: var(--text-3); }
 
 /* Pipeline Leiste */
-.pipe { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px; margin: var(--gap) 0; }
+.pipe { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.laendercard { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px 16px; min-height: 0; }
+.laender { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 22px; margin-top: 10px; }
+.lz { display: grid; grid-template-columns: 150px 1fr 34px 84px; align-items: center; gap: 10px; height: 30px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; text-align: left; font-size: 12.5px; color: var(--text-2); }
+.lz:hover { background: var(--surface-2); color: var(--text); }
+.lz.an { background: var(--blue-soft); color: var(--blue-ink); }
+.lz i { display: block; height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.lz i b { display: block; height: 100%; background: var(--blue); border-radius: 4px; }
+.lz em { font-style: normal; font-weight: 700; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.lz small { font-size: 11.5px; color: var(--blue-ink); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stage { text-align: left; padding: 10px 12px; border-radius: 11px; background: linear-gradient(180deg, #2d3239, #262a30); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); min-width: 0; transition: border-color .15s, box-shadow .15s; position: relative; }
 .stage:hover { border-color: color-mix(in srgb, var(--blue) 60%, transparent); }
 .stage.aktiv { border-color: var(--blue); box-shadow: 0 0 16px var(--blue-glow); background: linear-gradient(180deg, #24406b, #1b2f50); }
@@ -200,7 +238,8 @@ button.chip:hover { color: var(--text); border-color: var(--line-2); }
 @media (max-width: 1300px) {
   .thead, .zeile { grid-template-columns: 52px minmax(220px, 2fr) 130px 100px 100px 104px 96px 140px; }
   .thead span:nth-child(8), .zeile > :nth-child(8) { display: none; }
-  .pipe { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .oben { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Ganz am Ende, damit hidden jede Anzeigeregel darüber schlägt */

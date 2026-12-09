@@ -1,7 +1,8 @@
 "use strict";
 /* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
 
-const S = { daten: null, tab: "passend", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, such: "", limit: 80, offen: null };
+const S = { daten: null, karte: null, tab: "passend", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null };
+const SVG = "http://www.w3.org/2000/svg";
 const AKTIV = ["vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet"];
 const GEWONNEN = ["projekt", "umsetzung", "uebergeben"];
 const PIPE = ["neu", "vorgemerkt", "vorbereitung", "anfrage_raus", "beantwortet", "projekt", "umsetzung", "uebergeben", "bezahlt"];
@@ -46,6 +47,7 @@ function toast(text) {
 }
 
 async function laden() {
+  if (!S.karte) S.karte = await api("/karte.json").catch(() => null);
   S.daten = await api("/api/v1/daten");
   zeichnen();
   if (S.offen) {
@@ -57,19 +59,21 @@ async function laden() {
 /* ---------- Auswahl je Reiter ---------- */
 function imReiter(a, tab) {
   switch (tab) {
-    case "passend": return a.stufe === "neu" && !a.ausschluss && a.gesamt >= 60;
-    case "neu": return a.neu && !a.ausschluss;
+    case "passend": return a.stufe === "neu" && !a.ausschluss && !a.nur_vorgabe && a.gesamt >= 60;
+    case "neu": return a.neu && !a.ausschluss && !a.nur_vorgabe;
     case "pipeline": return a.stufe !== "neu" && a.stufe !== "verworfen";
-    case "alle": return !a.ausschluss || a.stufe !== "neu";
+    case "alle": return (!a.ausschluss && !a.nur_vorgabe) || a.stufe !== "neu";
     case "aussortiert": return !!a.ausschluss && a.stufe === "neu" || a.stufe === "verworfen";
     default: return true;
   }
 }
 
-function gefiltert() {
+function gefiltert(ohneOrt) {
   const q = S.such.toLowerCase();
   return S.daten.auftraege.filter((a) =>
-    (S.stufe ? a.stufe === S.stufe : imReiter(a, S.tab)) &&
+    (ohneOrt || !S.land || a.bundesland === S.land) &&
+    (ohneOrt || !S.ort || S.ort.ids.includes(a.id)) &&
+    (S.vorgabe ? !a.ausschluss || a.stufe !== "neu" : S.stufe ? a.stufe === S.stufe : imReiter(a, S.tab)) &&
     (!S.schwerpunkt || a.schwerpunkt === S.schwerpunkt) &&
     (!S.vorgabe || a.vorgaben.some((v) => v.id === S.vorgabe)) &&
     (!S.plattform || a.plattform === S.plattform) &&
@@ -123,6 +127,10 @@ function zeichnen() {
   if (S.plattform) $("vorgaben").append(h("span", { class: "chip an" }, "Plattform: " + S.plattform,
     h("button", { class: "x", type: "button", onclick: () => { S.plattform = null; zeichnen(); } }, "×")));
 
+  $("ortfilter").replaceChildren(
+    S.land ? h("span", { class: "chip an" }, "Land: " + landName(S.land), h("button", { class: "x", type: "button", onclick: () => { S.land = null; zeichnen(); } }, "×")) : [],
+    S.ort ? h("span", { class: "chip an" }, "Ort: " + S.ort.name, h("button", { class: "x", type: "button", onclick: () => { S.ort = null; zeichnen(); } }, "×")) : []);
+  karte();
   const pf = !S.stufe && S.tab === "plattformen";
   $("thead").hidden = pf;
   if (pf) return plattformen();
@@ -135,6 +143,75 @@ function zeichnen() {
     : S.tab === "neu" ? "In den letzten 2 Tagen ist nichts Passendes dazugekommen." : "Keine Aufträge mit diesem Filter.";
   $("fuss").textContent = S.daten.gelesen.toLocaleString("de-DE") + " Dienstleistungsmeldungen der letzten " + S.daten.tage +
     " Tage gelesen, " + A.length + " relevant. Quellen: Datenservice Öffentlicher Einkauf des Bundes (alle angeschlossenen Vergabeplattformen) und service.bund.de. Volumen mit „ca.“ ist geschätzt.";
+}
+
+/* ---------- Karte ---------- */
+const landName = (id) => ((S.karte && S.karte.laender.find((l) => l.id === id)) || {}).name || id;
+const farbe = (g) => g >= 75 ? "var(--blue)" : g >= 55 ? "var(--amber)" : "var(--red)";
+
+function svg(tag, attrs, ...kinder) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  kinder.flat().forEach((k) => k && el.append(k));
+  return el;
+}
+
+function zurListe() {
+  S.limit = 400;
+  zeichnen();
+  const liste = $("liste");
+  liste.scrollIntoView({ behavior: "smooth", block: "start" });
+  liste.querySelectorAll(".zeile").forEach((z, i) => { if (i < 6) { z.classList.remove("blitz"); void z.offsetWidth; z.classList.add("blitz"); } });
+}
+
+function karte() {
+  if (!S.karte) return;
+  // Nadeln zeigen die Aufträge des aktuellen Reiters und Filters, ohne Orts und Landfilter
+  const liste = gefiltert(true).filter((a) => a.punkt);
+  const orte = new Map();
+  for (const a of liste) {
+    const k = a.punkt.join(",");
+    const o = orte.get(k) || { x: a.punkt[0], y: a.punkt[1], ids: [], best: 0, name: (a.ort || a.auftraggeber || landName(a.bundesland)) + (a.punkt_genau ? "" : ", Lage ungefähr") };
+    o.ids.push(a.id);
+    o.best = Math.max(o.best, a.gesamt);
+    orte.set(k, o);
+  }
+  const proLand = {};
+  for (const a of liste) if (a.bundesland) proLand[a.bundesland] = (proLand[a.bundesland] || 0) + 1;
+  const [bx, by, bw, bh] = S.karte.box;
+  const laender = S.karte.laender.map((l) => svg("path", { d: l.d, class: "land" + (proLand[l.id] ? " hat" : "") + (S.land === l.id ? " an" : ""),
+    onclick: () => { S.land = S.land === l.id ? null : l.id; S.ort = null; zurListe(); } },
+    svg("title", {}, document.createTextNode(l.name + ": " + (proLand[l.id] || 0) + " Aufträge"))));
+  const nadeln = [...orte.values()].sort((p, q) => p.best - q.best).map((o) => {
+    const n = o.ids.length;
+    const r = n > 1 ? Math.min(11, 5.5 + n * 0.9) : 4.6;
+    const an = S.ort && S.ort.ids.join() === o.ids.join();
+    const titel = S.daten.auftraege.filter((a) => o.ids.includes(a.id)).map((a) => a.gesamt + "  " + a.titel).slice(0, 6).join("\n");
+    return svg("g", { class: "nadel" + (an ? " an" : ""), transform: "translate(" + o.x + " " + o.y + ")",
+      onclick: (e) => { e.stopPropagation(); S.ort = an ? null : { ids: o.ids, name: o.name + (n > 1 ? " (" + n + ")" : "") }; S.land = null; zurListe(); } },
+      svg("circle", { class: "hof", r: r + 5, fill: farbe(o.best) }),
+      svg("circle", { class: "kern", r, fill: farbe(o.best) }),
+      n > 1 ? svg("text", {}, document.createTextNode(n)) : null,
+      svg("title", {}, document.createTextNode(o.name + "\n" + titel)));
+  });
+  $("karte").replaceChildren(svg("svg", { viewBox: (bx - 8) + " " + (by - 8) + " " + (bw + 16) + " " + (bh + 16), role: "img", "aria-label": "Deutschlandkarte" },
+    svg("g", {}, laender), svg("g", {}, nadeln)));
+  const vol = {};
+  for (const a of liste) if (a.bundesland) vol[a.bundesland] = (vol[a.bundesland] || 0) + (a.volumen || 0);
+  const max = Math.max(1, ...Object.values(proLand));
+  const reihe = S.karte.laender.filter((l) => proLand[l.id]).sort((p, q) => proLand[q.id] - proLand[p.id]);
+  $("laender").replaceChildren(...reihe.map((l) => {
+    const b = h("b");
+    b.style.width = (100 * proLand[l.id] / max) + "%";
+    return h("button", { class: "lz" + (S.land === l.id ? " an" : ""), type: "button", onclick: () => { S.land = S.land === l.id ? null : l.id; S.ort = null; zurListe(); } },
+      h("span", {}, l.name), h("i", {}, b), h("em", {}, proLand[l.id]), h("small", {}, "ca. " + kurzEuro(vol[l.id] || 0)));
+  }));
+  $("linfo").textContent = reihe.length + " von 16 Ländern";
+  const ohne = gefiltert(true).length - liste.length;
+  $("kinfo").textContent = liste.length + " auf der Karte" + (ohne ? ", " + ohne + " ohne Ort" : "");
 }
 
 function balken(wert, name) {
@@ -261,6 +338,7 @@ function detail(a, still) {
         h("div", { class: "fakt" }, h("span", {}, "Veröffentlicht"), h("b", {}, datum(a.veroeffentlicht) || "offen")),
         h("div", { class: "fakt" }, h("span", {}, "Plattform"), h("b", {}, a.plattform)),
         h("div", { class: "fakt" }, h("span", {}, "Quelle"), h("b", {}, a.quelle)),
+        h("div", { class: "fakt" }, h("span", {}, "Ort"), h("b", {}, [a.plz, a.ort].filter(Boolean).join(" ") + (a.bundesland ? ", " + landName(a.bundesland) : "") || "offen")),
         h("div", { class: "fakt" }, h("span", {}, "CPV"), h("b", {}, a.cpv || "offen")))),
     h("div", { class: "d-sek" }, h("h4", {}, "Stufe"),
       h("div", { class: "stufenwahl" }, S.daten.stufen.map((s) =>
@@ -303,7 +381,8 @@ function neuFormular() {
       feld("titel", "Titel", { required: true, maxlength: "300" }),
       feld("auftraggeber", "Auftraggeber", { maxlength: "200" }),
       h("div", { class: "zwei" }, feld("wert", "Volumen in Euro", { inputmode: "numeric" }), feld("frist", "Abgabefrist", { type: "date" })),
-      feld("plattform", "Plattform", { maxlength: "80", placeholder: "z. B. evergabe.de" }),
+      h("div", { class: "zwei" }, feld("plattform", "Plattform", { maxlength: "80", placeholder: "z. B. evergabe.de" }),
+        feld("plz", "Postleitzahl Auftraggeber", { maxlength: "5", inputmode: "numeric" })),
       feld("link", "Link zur Ausschreibung", { type: "url", maxlength: "600" }),
       h("div", { class: "feld" }, h("label", { for: "f-beschreibung" }, "Beschreibung"), (f.beschreibung = h("textarea", { id: "f-beschreibung", maxlength: "4000" }))),
       h("button", { class: "btn", type: "submit" }, "Anlegen")));
@@ -350,7 +429,15 @@ function mikrofon() {
       $("vorgabeText").value = (fertig + " " + zwischen).trim();
     };
     rec.onerror = (e) => toast(e.error === "not-allowed" ? "Mikrofon ist nicht freigegeben. Bitte im Fenster erlauben." : "Spracherkennung: " + e.error);
-    rec.onend = () => { knopf.classList.remove("an"); rec = null; if (fertig.trim()) vorgabeSenden(fertig); };
+    // Nie automatisch suchen: erst zeigen, was verstanden wurde, Martin bestätigt mit „Suchen“ oder Enter
+    rec.onend = () => {
+      knopf.classList.remove("an");
+      rec = null;
+      const feld = $("vorgabeText");
+      feld.placeholder = "Sag oder schreib, was ich suchen soll, zum Beispiel Broschüren, Erklärfilme, Websites für Museen";
+      if (fertig.trim()) { feld.focus(); toast("Verstanden: „" + fertig.trim() + "“. Mit Suchen bestätigen oder korrigieren."); }
+      else toast("Ich habe nichts verstanden. Bitte noch mal und etwas näher ans Mikrofon.");
+    };
     knopf.classList.add("an");
     $("vorgabeText").value = "";
     $("vorgabeText").placeholder = "Ich höre zu …";
