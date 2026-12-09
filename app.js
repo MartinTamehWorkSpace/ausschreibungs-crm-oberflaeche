@@ -1,7 +1,8 @@
 "use strict";
 /* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
 
-const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null, sort: null };
+const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null, sort: null, akten: [], auf: new Set() };
+const akteVon = (id) => S.akten.find((k) => k.id === id);
 
 /* Spalten der Liste: Name, Sortierwert, erste Richtung beim Klick (-1 höchster zuerst, 1 niedrigster oder A zuerst) */
 const SPALTEN = [
@@ -95,7 +96,7 @@ function toast(text) {
 
 async function laden() {
   if (!S.karte) S.karte = await api("/karte.json").catch(() => null);
-  S.daten = await api("/api/v1/daten");
+  [S.daten, S.akten] = await Promise.all([api("/api/v1/daten"), api("/api/v1/akten").catch(() => [])]);
   zeichnen();
   if (S.offen) {
     const a = S.daten.auftraege.find((x) => x.id === S.offen);
@@ -107,6 +108,7 @@ async function laden() {
 function imReiter(a, tab) {
   switch (tab) {
     case "schnell": return a.stufe === "neu" && !!a.schnell;
+    case "bewerbungen": return !!akteVon(a.id);
     case "passend": return a.stufe === "neu" && !a.ausschluss && !a.nur_vorgabe && a.gesamt >= 60;
     case "neu": return a.neu && !a.ausschluss && !a.nur_vorgabe;
     case "pipeline": return a.stufe !== "neu" && a.stufe !== "verworfen";
@@ -157,7 +159,7 @@ function zeichnen() {
       h("div", { class: "n" }, l.length), h("div", { class: "v" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
   }));
 
-  const tabs = [["schnell", "⚡ Schnellgeld"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
+  const tabs = [["schnell", "⚡ Schnellgeld"], ["bewerbungen", "📁 Bewerbungen"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
   $("tabs").replaceChildren(...tabs.map(([id, name]) => {
     const z = id === "plattformen" ? new Set(A.map((a) => a.plattform)).size : A.filter((a) => imReiter(a, id)).length;
     return h("button", { class: "tab" + (!S.stufe && S.tab === id ? " aktiv" : ""), role: "tab", type: "button",
@@ -182,8 +184,10 @@ function zeichnen() {
     S.ort ? h("span", { class: "chip an" }, "Ort: " + S.ort.name, h("button", { class: "x", type: "button", onclick: () => { S.ort = null; zeichnen(); } }, "×")) : []);
   karte();
   const pf = !S.stufe && S.tab === "plattformen";
-  $("thead").hidden = pf;
+  const bw = !S.stufe && S.tab === "bewerbungen";
+  $("thead").hidden = pf || bw;
   if (pf) return plattformen();
+  if (bw) return bewerbungen();
   kopf();
   const liste = sortiert(gefiltert());
   const mehr = liste.length > S.limit ? h("button", { class: "mehr", type: "button", onclick: () => { S.limit += 120; zeichnen(); } },
@@ -319,6 +323,110 @@ function plattformen() {
   $("leer").textContent = "Noch keine Daten, bitte Aktualisieren drücken.";
 }
 
+/* ---------- Bewerbungen: je Auftrag ein Ordner in OneDrive ---------- */
+const BEREICH = { "01 VERGABEUNTERLAGEN": "Vergabeunterlagen", "02 ZU BEARBEITEN": "Zu bearbeiten", "03 ANGEBOT": "Angebot",
+  "04 EINGEREICHT": "Eingereicht", "05 KOMMUNIKATION": "Kommunikation" };
+
+async function akteAktion(pfad, daten) {
+  try {
+    const r = await api(pfad, daten);
+    if (r.akte) S.akten = S.akten.map((k) => k.id === r.akte.id ? r.akte : k);
+    zeichnen();
+    if (S.offen) { const a = S.daten.auftraege.find((x) => x.id === S.offen); if (a) detail(a, true); }
+    return r;
+  } catch (e) { toast(e.message); }
+}
+const ordnerAuf = (id, bereich) => akteAktion("/api/v1/akte/oeffnen", { id, bereich: bereich || "" });
+
+function fortschritt(k) {
+  const n = k.punkte.length, fertig = n - k.offen;
+  const b = h("b");
+  b.style.width = (n ? 100 * fertig / n : 0) + "%";
+  return h("div", { class: "fortschritt", title: fertig + " von " + n + " erledigt" }, h("i", {}, b), h("span", {}, n ? fertig + " von " + n + " erledigt" : "keine Punkte"));
+}
+
+function akteInhalt(k, a) {
+  const neu = h("input", { placeholder: "Eigenen Punkt ergänzen, zum Beispiel Arbeitsprobe erstellen, dann Enter", maxlength: "200" });
+  neu.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && neu.value.trim()) akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: neu.value.trim(), neu: true });
+  });
+  const notiz = h("textarea", { placeholder: "Arbeitsstand: was ist erledigt, was fehlt, wer macht was …" });
+  notiz.value = (a && a.notiz) || "";
+  notiz.addEventListener("blur", () => { if (a && notiz.value !== (a.notiz || "")) speichern(a.id, "notiz", notiz.value); });
+  return h("div", { class: "akte-inhalt" },
+    k.da ? null : h("p", { class: "warn" }, "Ordner nicht gefunden. Wurde er in OneDrive verschoben oder umbenannt?"),
+    h("div", { class: "bereiche" }, k.bereiche.map((b) =>
+      h("button", { class: "bereich", type: "button", title: b.name + " im Finder öffnen", onclick: () => ordnerAuf(k.id, b.name) },
+        h("b", {}, b.anzahl), h("span", {}, BEREICH[b.name] || b.name)))),
+    h("h5", {}, "Zu erledigen"),
+    h("ul", { class: "punkte" }, k.punkte.map((p) => {
+      const box = h("input", { type: "checkbox" });
+      box.checked = p.erledigt;
+      box.addEventListener("change", () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, erledigt: box.checked }));
+      return h("li", { class: p.erledigt ? "fertig" : "" }, h("label", {}, box, h("span", {}, p.punkt)),
+        p.art === "aufgabe" ? h("button", { class: "x", type: "button", title: "Punkt löschen",
+          onclick: () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, loeschen: true }) }, "×") : h("small", {}, "Formular"));
+    })),
+    h("div", { class: "feld" }, neu),
+    h("h5", {}, "Arbeitsstand"),
+    h("div", { class: "feld" }, notiz),
+    h("div", { class: "d-aktionen" },
+      h("button", { class: "btn", type: "button", onclick: () => ordnerAuf(k.id) }, "Ordner öffnen"),
+      k.unterlagen_link ? h("a", { class: "btn zweit", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform ↗") : null,
+      a ? h("button", { class: "btn zweit", type: "button", onclick: () => detail(a) }, "Auftrag ansehen") : null));
+}
+
+function bewerbungen() {
+  const A = S.daten.auftraege;
+  $("liste").replaceChildren(h("div", { class: "akten" }, S.akten.map((k) => {
+    const a = A.find((x) => x.id === k.id);
+    const d = h("details", { class: "akte" });
+    d.open = S.auf.has(k.id);
+    d.addEventListener("toggle", () => { d.open ? S.auf.add(k.id) : S.auf.delete(k.id); });
+    d.append(
+      h("summary", {},
+        h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : k.ordner), h("small", {}, k.ordner + (a && a.auftraggeber ? " · " + a.auftraggeber : ""))),
+        a ? fristZelle(a) : h("div"),
+        h("div", { class: "akte-zahl" }, h("b", {}, k.dateien), h("small", {}, "Dateien")),
+        h("div", { class: "akte-zahl" + (k.offen ? " offen" : "") }, h("b", {}, k.offen), h("small", {}, "offen")),
+        fortschritt(k),
+        a ? h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)) : h("span")),
+      akteInhalt(k, a));
+    return d;
+  })));
+  $("leer").hidden = S.akten.length > 0;
+  $("leer").textContent = "Noch keine Bewerbung. Öffne einen Auftrag und drücke „Bewerben“, dann entsteht der Ordner in OneDrive mit allen Unterlagen.";
+}
+
+function bewerbenBlock(a) {
+  const k = akteVon(a.id);
+  if (k) return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
+    h("p", { class: "akte-kurz" }, k.ordner, h("br"), k.dateien + " Dateien, " + k.offen + " von " + k.punkte.length + " Punkten offen"),
+    h("div", { class: "d-aktionen" },
+      h("button", { class: "btn", type: "button", onclick: () => ordnerAuf(a.id) }, "Ordner öffnen"),
+      h("button", { class: "btn zweit", type: "button", onclick: () => { schliessen(); S.tab = "bewerbungen"; S.stufe = null; S.auf.add(a.id); zeichnen(); } }, "Zur Bewerbung")));
+  const auto = /\/(VMPSatellite|Satellite)\/(notice|public\/company\/project)\/CX/.test(a.link || "");
+  const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
+  const kurz = h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
+  const knopf = h("button", { class: "btn", type: "button" }, "📁 Bewerben: Ordner anlegen und Unterlagen laden");
+  knopf.addEventListener("click", async () => {
+    knopf.disabled = true;
+    knopf.textContent = "Lade Unterlagen …";
+    const r = await akteAktion("/api/v1/akte", { id: a.id, link: link.value.trim(), kurzname: kurz.value.trim() });
+    if (r) {
+      S.akten = await api("/api/v1/akten").catch(() => S.akten);
+      toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
+      await laden();
+    } else { knopf.disabled = false; knopf.textContent = "📁 Bewerben: Ordner anlegen und Unterlagen laden"; }
+  });
+  return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
+    h("p", { class: "hinweis" }, auto ? "Die Unterlagen lädt das CRM selbst von der Plattform." :
+      "Für diese Plattform den Link zur Ausschreibung auf der Vergabeplattform eintragen. Bei Vergabemarktplätzen der Länder und DTVP lädt das CRM dann alles selbst, sonst entsteht nur der Ordner."),
+    auto ? null : h("div", { class: "feld" }, link),
+    h("div", { class: "feld" }, kurz),
+    h("div", { class: "d-aktionen" }, knopf));
+}
+
 /* ---------- Seitenfenster ---------- */
 function oeffnen(inhalt) {
   $("drawerInhalt").replaceChildren(inhalt);
@@ -374,6 +482,7 @@ function detail(a, still) {
       a.link ? h("a", { class: "btn", href: a.link, target: "_blank", rel: "noopener noreferrer" }, "Ausschreibung öffnen ↗") : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "vorgemerkt") }, "Vormerken") : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Verwerfen") : null),
+    bewerbenBlock(a),
     h("div", { class: "d-sek" }, h("h4", {}, "Bewertung"),
       h("div", { class: "skalen" },
         skala("Schnellgeld", a.tempo ?? 50, a.arbeitstage ? "ca. " + a.arbeitstage + " Arbeitstage bis zur Übergabe" : "Aufwand offen"),
