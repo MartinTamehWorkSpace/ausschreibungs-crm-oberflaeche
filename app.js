@@ -159,8 +159,9 @@ async function team() {
   const info = h("p", { class: "hinweis" });
   const name = h("input", { placeholder: "Name", maxlength: "40" }), mail = h("input", { type: "email", placeholder: "Mail" });
   // Admins verwaltet nur Martin als Hyper Admin, sein Konto kann niemand ändern. Die Sperre setzt der Server durch,
-  // die Ansicht blendet nur aus. Liefert ein älterer Server kein Feld hyper, bleibt die Ansicht wie bisher.
-  const hyper = S.ich.hyper !== false;
+  // die Ansicht blendet nur aus. Liefert ein älterer Server kein Feld hyper, verwaltet niemand Admins in der Ansicht
+  // (Martin 10.12.2026: Netlify Update später, bis dahin über GitHub absichern).
+  const hyper = S.ich.hyper === true;
   const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), hyper ? h("option", { value: "admin" }, "Admin") : null);
   const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.hyper ? "Hyper Admin" : n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
     n.mail === S.ich.mail || n.hyper || (n.rolle === "admin" && !hyper) ? null : h("span", { class: "d-aktionen" },
