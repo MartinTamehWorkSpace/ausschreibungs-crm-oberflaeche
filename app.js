@@ -163,11 +163,7 @@ async function team() {
   const linkZeigen = (link) => link && (navigator.clipboard?.writeText(link).catch(() => {}), toast("Link kopiert, 72 Stunden gültig. Bitte selbst an die Person schicken."), info.replaceChildren("Link zum Passwort festlegen: ", h("code", {}, link)));
   const info = h("p", { class: "hinweis" });
   const name = h("input", { placeholder: "Name", maxlength: "40" }), mail = h("input", { type: "email", placeholder: "Mail" });
-  // Admins verwaltet nur Martin als Hyper Admin, sein Konto kann niemand ändern. Die Sperre setzt der Server durch,
-  // die Ansicht blendet nur aus. Liefert ein älterer Server kein Feld hyper, verwaltet niemand Admins in der Ansicht
-  // (Martin 10.12.2026: Netlify Update später, bis dahin über GitHub absichern).
-  // Sichtbar ist das nie (Martin 10.12.2026: „sonst sieht er das als Misstrauen“): jeder Admin steht als „Admin“ da,
-  // ohne Rangstufe. An Martins Zeile fehlen die Knöpfe genau wie an der eigenen.
+  // Rechte prüft der Server, die Ansicht blendet nur aus. Jeder Admin steht gleich als „Admin“ da.
   const hyper = S.ich.hyper === true;
   const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), hyper ? h("option", { value: "admin" }, "Admin") : null);
   const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" || n.hyper ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
@@ -567,12 +563,11 @@ function claudeStatus(k) {
 }
 
 // Automatik (Martin 10.12.2026: „automatisiere so weit, wie es geht“): an heißt, nach jedem Ausfüllen baut Claude alles Baubare
-// von selbst. Schalten darf nur Martin, am Mac oder online als Hyper Admin. Dazu der Tagesstand und die Größe der Wissensbasis.
-// Wer nicht schalten darf, sieht nur den Stand als Punkt: kein gesperrter Knopf, kein „nur Martin“ (Martin 10.12.2026: „sonst sieht er das als Misstrauen“).
+// von selbst. Dazu der Tagesstand und die Größe der Wissensbasis. Ohne Schaltrecht zeigt ein Punkt den Stand.
 function automatikZeile() {
   const box = $("automatik"), au = S.daten && S.daten.automatik;
   if (!box) return;
-  // Online erst, wenn die Netzfunktion die Automatik kennt: sonst stünde dort ein gesperrter Schalter, auch für Martin
+  // Online erst, wenn die Netzfunktion die Automatik kennt
   if (!au || (S.netz && !netzKann("automatik"))) return box.replaceChildren();
   const darf = !S.netz || !!(S.ich && S.ich.hyper === true);
   const wissen = S.daten.wissen || 0;
