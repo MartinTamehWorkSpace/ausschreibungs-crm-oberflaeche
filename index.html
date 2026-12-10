@@ -5,44 +5,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="same-origin">
-<title>Ausschreibungs CRM</title>
-<link rel="stylesheet" href="/app.css?v=20261209e">
+<meta name="theme-color" content="#030806">
+<title>Plumplori Ausschreibungs CRM</title>
+<link rel="stylesheet" href="/app.css?v=20261210a">
 </head>
 <body>
-<header class="top">
+<header class="kopf">
   <div class="wrap">
-    <div class="brand">
-      <span class="mark" aria-hidden="true"></span>
-      <span class="app">AUSSCHREIBUNGS CRM</span>
+    <div class="leiste">
+      <a class="logo" href="/" aria-label="Plumplori Ausschreibungs CRM, Startseite">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="33" r="27" fill="#0b1a12" stroke="#3df08f" stroke-width="1.6"/><path d="M12 27c1-8 10-12 16-6l1 13c-6 5-16 3-17-7z" fill="#020604"/><path d="M52 27c-1-8-10-12-16-6l-1 13c6 5 16 3 17-7z" fill="#020604"/><circle cx="21.5" cy="28.5" r="5.6" fill="#020604" stroke="#ff6a1a" stroke-width="1.9"/><circle cx="42.5" cy="28.5" r="5.6" fill="#020604" stroke="#ff6a1a" stroke-width="1.9"/><circle cx="19.8" cy="26.6" r="1.3" fill="#ece7da"/><circle cx="40.8" cy="26.6" r="1.3" fill="#ece7da"/><path d="M32 13l2 24-2 4-2-4z" fill="#ece7da"/><circle cx="32" cy="44.5" r="2.2" fill="#3df08f"/></svg>
+        <span>Plumplori<small>Ausschreibungs CRM</small></span>
+      </a>
+      <form class="vorgabe nur-admin nur-lokal" id="befehlForm" autocomplete="off">
+        <button type="button" class="mic" id="mic" title="Befehl an Claude sprechen" aria-label="Befehl an Claude sprechen">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>
+        </button>
+        <input id="befehlText" maxlength="2000" aria-label="Befehl an Claude" placeholder="Auftrag an Claude, zum Beispiel: Referenzliste für Forst bauen">
+        <button type="submit" class="go">An Claude</button>
+      </form>
+      <button class="cmd nur-admin" id="abruf" type="button"><span class="led" id="abrufLed"></span><span id="abrufText">Aktualisieren</span></button>
+      <div class="sync" id="sync"><span class="dot"></span><span id="syncText">lädt</span></div>
+      <div class="progress" id="progress" hidden><span id="progressBar"></span></div>
     </div>
-    <form class="vorgabe nur-admin nur-lokal" id="befehlForm" autocomplete="off">
-      <button type="button" class="mic" id="mic" title="Befehl an Claude sprechen" aria-label="Befehl an Claude sprechen">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>
-      </button>
-      <input id="befehlText" maxlength="2000" aria-label="Befehl an Claude" placeholder="Sag oder schreib Claude, was zu tun ist, zum Beispiel: Leg für Forst die Bewerbung an">
-      <button type="submit" class="go">An Claude</button>
-    </form>
-    <button class="cmd nur-admin" id="abruf" type="button"><span class="led" id="abrufLed"></span><span id="abrufText">Aktualisieren</span></button>
-    <div class="sync" id="sync"><span class="dot"></span><span id="syncText">lädt</span></div>
   </div>
-  <div class="progress" id="progress" hidden><span id="progressBar"></span></div>
 </header>
 
 <main class="wrap">
-  <section class="tiles" id="tiles"></section>
-  <div class="oben">
-    <section class="panel kartecard" aria-label="Karte der Aufträge">
-      <div class="khead"><h2>Wo die Aufträge entstehen</h2><span id="kinfo"></span></div>
-      <div class="karte" id="karte"></div>
-      <div class="klegende"><span><i class="p hoch"></i>Score ab 75</span><span><i class="p mittel"></i>55 bis 74</span><span><i class="p tief"></i>darunter</span><span class="khint">Klick auf Land oder Nadel filtert die Liste</span></div>
+  <div class="buehne">
+    <section class="haelfte crm" aria-labelledby="crmTitel">
+      <div class="h-kopf">
+        <div>
+          <span class="marke">CRM</span>
+          <h2 id="crmTitel">Aufträge <em>finden</em></h2>
+          <p class="lead">Das CRM liest die Vergabeplattformen und bewertet jeden Auftrag nach Fit, Umsetzung und Frist.<br>Klick auf eine Zahl, ein Land oder eine Stufe filtert die Liste.</p>
+        </div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <div class="karte-zeile">
+        <div>
+          <div class="khead"><h3>Wo die Aufträge entstehen</h3><span id="kinfo"></span></div>
+          <div class="karte" id="karte"></div>
+          <div class="klegende"><span><i class="p hoch"></i>Score ab 75</span><span><i class="p mittel"></i>55 bis 74</span><span><i class="p tief"></i>darunter</span></div>
+        </div>
+        <div>
+          <div class="khead"><h3>Je Bundesland</h3><span id="linfo"></span></div>
+          <div class="laender" id="laender"></div>
+        </div>
+      </div>
+      <div>
+        <div class="khead"><h3>Pipeline</h3><span>Klick filtert die Liste</span></div>
+        <div class="pipe" id="pipe" aria-label="Pipeline"></div>
+      </div>
     </section>
-    <div class="rechts">
-      <section class="panel"><div class="khead"><h2>Pipeline</h2><span>Klick filtert die Liste</span></div><div class="pipe" id="pipe" aria-label="Pipeline"></div></section>
-      <section class="panel laendercard"><div class="khead"><h2>Aufträge je Bundesland</h2><span id="linfo"></span></div><div class="laender" id="laender"></div></section>
-    </div>
+
+    <section class="haelfte auto" aria-labelledby="autoTitel">
+      <div class="h-kopf">
+        <div>
+          <span class="marke">Automatisch ausfüllen</span>
+          <h2 id="autoTitel">Bewerbungen <em>bauen</em></h2>
+          <p class="lead">Das CRM füllt jedes Formular mit euren Firmendaten.<br>Claude baut Texte, Listen und Schreiben auf Knopfdruck.<br>Ihr ergänzt nur, was nur ihr könnt, und reicht ein.</p>
+        </div>
+        <div class="lori"><img src="/bilder/plumplori.webp" alt="" width="480" height="396"></div>
+      </div>
+      <div class="auto-zahlen" id="autoZahlen"></div>
+      <div class="akten" id="akten"></div>
+      <div class="firma-karte nur-admin nur-lokal" id="firmaKarte"></div>
+    </section>
   </div>
 
-  <section class="card">
+  <section class="card" aria-label="Liste der Aufträge">
     <div class="tabs" id="tabs" role="tablist"></div>
     <div class="filters">
       <div class="chips" id="schwerpunkte"></div>
@@ -67,6 +99,6 @@
   <div id="drawerInhalt"></div>
 </aside>
 <div class="toast" id="toast" hidden></div>
-<script src="/app.js?v=20261209e"></script>
+<script src="/app.js?v=20261210a"></script>
 </body>
 </html>

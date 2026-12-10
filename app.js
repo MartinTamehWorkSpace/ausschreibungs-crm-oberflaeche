@@ -1,8 +1,10 @@
 "use strict";
-/* Auftrags CRM Oberfläche. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent. */
+/* Ausschreibungs CRM von Plumplori. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent.
+   fenster merkt sich, welches Seitenfenster offen ist, damit es nach jeder Änderung mit frischen Daten neu gezeichnet wird. */
 
-const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, offen: null, sort: null, akten: [], auf: new Set() };
+const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [], akte: null };
 const akteVon = (id) => S.akten.find((k) => k.id === id);
+const auftragVon = (id) => S.daten && S.daten.auftraege.find((a) => a.id === id);
 
 /* Spalten der Liste: Name, Sortierwert, erste Richtung beim Klick (-1 höchster zuerst, 1 niedrigster oder A zuerst) */
 const SPALTEN = [
@@ -56,6 +58,36 @@ const VERFAHREN = { "open": "Offen", "de-open": "Öffentliche Ausschreibung", "u
   "de-comp-w-call": "Verhandlung mit Teilnahmewettbewerb", "de-restricted-w-call": "Beschränkt mit Teilnahmewettbewerb" };
 const $ = (id) => document.getElementById(id);
 
+/* Strichsymbole in der Linienstärke der Website statt bunter Emojis */
+const IKON = {
+  blitz: "M13 2 4 14h7l-1 8 9-12h-7z",
+  haken: "M5 12.5l4.5 4.5L19 7.5",
+  funke: "M12 3v5M12 16v5M3 12h5M16 12h5M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M6.3 17.7l2.8-2.8M14.9 9.1l2.8-2.8",
+  clip: "M20.5 11.5l-8.4 8.4a5 5 0 0 1-7.1-7.1l8.4-8.4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7",
+  person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0",
+  ordner: "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z",
+  hoch: "M12 16V4M7 9l5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16",
+  mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zM18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3",
+  pfeil: "M7 17 17 7M9 7h8v8",
+};
+const ikon = (name) => svg("svg", { class: "ikon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: IKON[name] }));
+
+/* Regel: Nach einem Punkt beginnt der nächste Satz in einer neuen Zeile. Abkürzungen wie „z. B.“ oder „ca.“ trennen nicht. */
+const SATZ = /(?<=\.)(?<!\b(?:z|B|d|h|u|a|ggf|bzw|inkl|Nr|St|Dr|Abs|ca|vgl|Mio|Tsd|Std)\.)\s+(?=[A-ZÄÖÜ„"0-9])/;
+function zeilen(wurzel) {
+  for (const el of wurzel.querySelectorAll(".lead, .hinweis, .d-kopf p, .verlangt li, .akte-hinweis, .akte-leer, .ablage small")) {
+    const gang = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const treffer = [];
+    while (gang.nextNode()) if (SATZ.test(gang.currentNode.data)) treffer.push(gang.currentNode);
+    for (const t of treffer) {
+      const teile = t.data.split(SATZ);
+      const stueck = document.createDocumentFragment();
+      teile.forEach((s, i) => { if (i) stueck.append(document.createElement("br")); stueck.append(s); });
+      t.replaceWith(stueck);
+    }
+  }
+}
+
 function h(tag, attrs, ...kinder) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -94,7 +126,11 @@ const wartet = (r, was) => r.wartet ? (toast(r.mac ? was + ": Der Mac erledigt d
 function fensterZeigen(...inhalt) {
   let o = $("login");
   if (!o) { o = h("div", { id: "login", class: "login" }); document.body.append(o); }
-  o.replaceChildren(h("div", { class: "loginbox" }, h("div", { class: "brand" }, h("span", { class: "mark" }), h("span", { class: "app" }, "AUSSCHREIBUNGS CRM")), ...inhalt));
+  // Bildmarke und Name wie in der Kopfleiste
+  const marke = document.querySelector(".kopf .logo").cloneNode(true);
+  marke.removeAttribute("href");
+  o.replaceChildren(h("div", { class: "loginbox" }, marke, ...inhalt));
+  zeilen(o);
   return o;
 }
 function anmelden() {
@@ -169,19 +205,18 @@ function toast(text) {
 
 async function laden() {
   if (!S.karte) S.karte = await api("/karte.json").catch(() => null);
-  [S.daten, S.akten] = await Promise.all([api("/api/v1/daten"), api("/api/v1/akten").catch(() => [])]);
+  // Firmendaten liegen nur auf dem Mac: im Netz fragt die Oberfläche gar nicht erst danach
+  [S.daten, S.akten, S.firma] = await Promise.all([api("/api/v1/daten"), api("/api/v1/akten").catch(() => []),
+    S.netz ? null : api("/api/v1/firma").then((r) => r.vollstaendig).catch(() => null)]);
   zeichnen();
-  if (S.offen) {
-    const a = S.daten.auftraege.find((x) => x.id === S.offen);
-    if (a) detail(a, true);
-  }
+  nachZeichnen();
+  if (S.akten.some(laeuft)) claudeBeobachten();
 }
 
 /* ---------- Auswahl je Reiter ---------- */
 function imReiter(a, tab) {
   switch (tab) {
     case "schnell": return a.stufe === "neu" && !!a.schnell;
-    case "bewerbungen": return !!akteVon(a.id);
     case "passend": return a.stufe === "neu" && !a.ausschluss && !a.nur_vorgabe && a.gesamt >= 60;
     case "neu": return a.neu && !a.ausschluss && !a.nur_vorgabe;
     case "pipeline": return a.stufe !== "neu" && a.stufe !== "verworfen";
@@ -214,29 +249,32 @@ function zeichnen() {
   const gewonnen = A.filter((a) => GEWONNEN.includes(a.stufe));
   const bezahlt = A.filter((a) => a.stufe === "bezahlt");
 
-  const tile = (titel, liste, sub, ziel) => h("button", { class: "tile" + (ziel === "schnell" ? " schnell" : ""), type: "button", onclick: () => { S.stufe = null; S.tab = ziel; zeichnen(); } },
-    h("h3", {}, titel), h("div", { class: "n" }, liste.length), h("div", { class: "v geld" }, "ca. " + kurzEuro(summe(liste))), h("div", { class: "s" }, sub));
+  // Klick auf eine Zahl stellt die Liste auf diesen Reiter und springt hin
+  const tile = (titel, liste, sub, ziel) => h("button", { class: "tile" + (ziel === "schnell" ? " schnell" : ""), type: "button", title: sub,
+    onclick: () => { S.stufe = null; S.tab = ziel; S.limit = 80; zeichnen(); $("tabs").scrollIntoView({ behavior: "smooth", block: "start" }); } },
+    h("h3", {}, ziel === "schnell" ? ikon("blitz") : null, titel),
+    h("div", { class: "zahl" }, h("div", { class: "n" }, liste.length), h("div", { class: "v geld" }, "ca. " + kurzEuro(summe(liste)))));
   $("tiles").replaceChildren(
-    tile("⚡ Schnellgeld", schnell, "in 1 Woche übergeben, ohne Termine", "schnell"),
+    tile("Schnellgeld", schnell, "In 1 Woche übergeben, ohne Termine vor Ort", "schnell"),
     tile("Passend offen", passend, "Score ab 60, noch nicht bearbeitet", "passend"),
-    tile("Neu", neu, "in den letzten 2 Tagen veröffentlicht", "neu"),
-    tile("In Arbeit", aktiv, "vorgemerkt bis beantwortet", "pipeline"),
+    tile("Neu", neu, "In den letzten 2 Tagen veröffentlicht", "neu"),
+    tile("In Arbeit", aktiv, "Vorgemerkt bis beantwortet", "pipeline"),
     tile("Gewonnen", gewonnen, "Projekt, Umsetzung, übergeben", "pipeline"),
-    tile("Bezahlt", bezahlt, "auf dem Konto", "pipeline"));
+    tile("Bezahlt", bezahlt, "Auf dem Konto", "pipeline"));
 
   $("pipe").replaceChildren(...PIPE.map((id) => {
     const l = A.filter((a) => a.stufe === id && (id !== "neu" || imReiter(a, "passend")));
-    return h("button", { class: "stage" + (S.stufe === id ? " aktiv" : ""), type: "button", title: id === "neu" ? "Neu und passend" : "",
+    return h("button", { class: "stage" + (S.stufe === id ? " aktiv" : ""), type: "button", title: id === "neu" ? "Neu und passend" : stufeName(id),
       onclick: () => { S.stufe = S.stufe === id ? null : id; S.limit = 80; zeichnen(); } },
       h("div", { class: "k" }, h("span", { class: "led" + (l.length ? "" : " aus") }), stufeName(id)),
-      h("div", { class: "n" }, l.length), h("div", { class: "v geld" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €"));
+      h("div", { class: "zahl" }, h("div", { class: "n" }, l.length), h("div", { class: "v geld" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €")));
   }));
 
-  const tabs = [["schnell", "⚡ Schnellgeld"], ["bewerbungen", "📁 Bewerbungen"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
-  $("tabs").replaceChildren(...tabs.map(([id, name]) => {
+  const tabs = [["schnell", "Schnellgeld", "blitz"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
+  $("tabs").replaceChildren(...tabs.map(([id, name, bild]) => {
     const z = id === "plattformen" ? new Set(A.map((a) => a.plattform)).size : A.filter((a) => imReiter(a, id)).length;
     return h("button", { class: "tab" + (!S.stufe && S.tab === id ? " aktiv" : ""), role: "tab", type: "button",
-      onclick: () => { S.tab = id; S.stufe = null; S.limit = 80; zeichnen(); } }, name, h("span", { class: "z" }, z));
+      onclick: () => { S.tab = id; S.stufe = null; S.limit = 80; zeichnen(); } }, bild ? ikon(bild) : null, name, h("span", { class: "z" }, z));
   }));
 
   $("schwerpunkte").replaceChildren(...S.daten.schwerpunkte.map((s) => {
@@ -247,7 +285,7 @@ function zeichnen() {
   $("vorgaben").replaceChildren(...S.daten.vorgaben.map((v) => h("span", { class: "chip vg" + (S.vorgabe === v.nr ? " an" : "") },
     h("button", { type: "button", title: "Suchwörter: " + v.woerter.join(", "),
       onclick: () => { S.vorgabe = S.vorgabe === v.nr ? null : v.nr; S.tab = "alle"; S.stufe = null; zeichnen(); } },
-      "🎙 " + v.woerter.join(", ") + " (" + A.filter((a) => a.vorgaben.some((x) => x.id === v.nr)).length + ")"),
+      ikon("mic"), v.woerter.join(", ") + " (" + A.filter((a) => a.vorgaben.some((x) => x.id === v.nr)).length + ")"),
     h("button", { class: "x", type: "button", title: "Vorgabe löschen", onclick: () => vorgabeLoeschen(v.nr) }, "×"))));
   if (S.plattform) $("vorgaben").append(h("span", { class: "chip an" }, "Plattform: " + S.plattform,
     h("button", { class: "x", type: "button", onclick: () => { S.plattform = null; zeichnen(); } }, "×")));
@@ -256,11 +294,12 @@ function zeichnen() {
     S.land ? h("span", { class: "chip an" }, "Land: " + landName(S.land), h("button", { class: "x", type: "button", onclick: () => { S.land = null; zeichnen(); } }, "×")) : [],
     S.ort ? h("span", { class: "chip an" }, "Ort: " + S.ort.name, h("button", { class: "x", type: "button", onclick: () => { S.ort = null; zeichnen(); } }, "×")) : []);
   karte();
+  akten();
+  firmaKarte();
+  zeilen(document.querySelector("main"));
   const pf = !S.stufe && S.tab === "plattformen";
-  const bw = !S.stufe && S.tab === "bewerbungen";
-  $("thead").hidden = pf || bw;
+  $("thead").hidden = pf;
   if (pf) return plattformen();
-  if (bw) return bewerbungen();
   kopf();
   const liste = sortiert(gefiltert());
   const mehr = liste.length > S.limit ? h("button", { class: "mehr", type: "button", onclick: () => { S.limit += 120; zeichnen(); } },
@@ -275,7 +314,7 @@ function zeichnen() {
 
 /* ---------- Karte ---------- */
 const landName = (id) => ((S.karte && S.karte.laender.find((l) => l.id === id)) || {}).name || id;
-const farbe = (g) => g >= 75 ? "var(--blue)" : g >= 55 ? "var(--amber)" : "var(--red)";
+const farbe = (g) => g >= 75 ? "var(--neon)" : g >= 55 ? "var(--gelb)" : "var(--rot)";
 
 function svg(tag, attrs, ...kinder) {
   const el = document.createElementNS(SVG, tag);
@@ -330,14 +369,17 @@ function karte() {
   const vol = {};
   for (const a of liste) if (a.bundesland) vol[a.bundesland] = (vol[a.bundesland] || 0) + (a.volumen || 0);
   const max = Math.max(1, ...Object.values(proLand));
-  const reihe = S.karte.laender.filter((l) => proLand[l.id]).sort((p, q) => proLand[q.id] - proLand[p.id]);
+  // Alle 16 Länder, die mit Aufträgen zuerst. So sieht man auch, wo gerade nichts ausgeschrieben ist.
+  const reihe = [...S.karte.laender].sort((p, q) => (proLand[q.id] || 0) - (proLand[p.id] || 0) || p.name.localeCompare(q.name, "de"));
   $("laender").replaceChildren(...reihe.map((l) => {
+    const n = proLand[l.id] || 0;
     const b = h("b");
-    b.style.width = (100 * proLand[l.id] / max) + "%";
-    return h("button", { class: "lz" + (S.land === l.id ? " an" : ""), type: "button", onclick: () => { S.land = S.land === l.id ? null : l.id; S.ort = null; zurListe(); } },
-      h("span", {}, l.name), h("i", {}, b), h("em", {}, proLand[l.id]), h("small", { class: "geld" }, "ca. " + kurzEuro(vol[l.id] || 0)));
+    b.style.width = (100 * n / max) + "%";
+    return h("button", { class: "lz" + (S.land === l.id ? " an" : ""), type: "button", title: l.name, disabled: !n && S.land !== l.id,
+      onclick: () => { S.land = S.land === l.id ? null : l.id; S.ort = null; zurListe(); } },
+      h("span", {}, l.name), h("i", {}, b), h("em", {}, n), h("small", { class: "geld" }, n ? "ca. " + kurzEuro(vol[l.id] || 0) : ""));
   }));
-  $("linfo").textContent = reihe.length + " von 16 Ländern";
+  $("linfo").textContent = Object.keys(proLand).length + " von 16 Ländern";
   const ohne = gefiltert(true).length - liste.length;
   $("kinfo").textContent = liste.length + " auf der Karte" + (ohne ? ", " + ohne + " ohne Ort" : "");
 }
@@ -359,13 +401,14 @@ function fristZelle(a) {
 function zeile(a) {
   const sc = h("div", { class: "score" }, h("b", {}, a.gesamt));
   sc.style.setProperty("--p", a.gesamt);
-  sc.style.setProperty("--c", a.ausschluss ? "var(--red)" : a.gesamt >= 75 ? "var(--blue)" : a.gesamt >= 55 ? "var(--amber)" : "var(--red)");
+  sc.style.setProperty("--c", a.ausschluss ? "var(--rot)" : farbe(a.gesamt));
   return h("div", { class: "zeile" + (a.ausschluss && a.stufe === "neu" ? " raus" : ""), role: "button", tabindex: "0",
     onclick: () => detail(a), onkeydown: (e) => { if (e.key === "Enter") detail(a); } },
     sc,
     h("div", { class: "titel" },
       h("div", { class: "t" }, a.neu ? h("span", { class: "neu-badge" }, "NEU") : null, h("span", {}, a.titel)),
-      h("small", {}, a.schnell ? h("span", { class: "tempo-badge", title: "In 1 Woche übergeben, ohne Termine vor Ort" }, "⚡ ca. " + a.arbeitstage + " Arbeitstage") : null,
+      h("small", {}, a.schnell ? h("span", { class: "tempo-badge", title: "In 1 Woche übergeben, ohne Termine vor Ort" }, ikon("blitz"), "ca. " + a.arbeitstage + " Arbeitstage") : null,
+        akteVon(a.id) ? h("span", { class: "tempo-badge", title: "Bewerbung läuft, Ordner ist angelegt" }, ikon("ordner"), "Bewerbung") : null,
         pruefMarke(a),
         [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
     h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
@@ -390,7 +433,7 @@ function plattformen() {
     const g = gruppen[n];
     return h("button", { class: "pf", type: "button", onclick: () => { S.plattform = n; S.tab = "alle"; zeichnen(); } },
       h("b", {}, n),
-      h("div", { class: "n" }, h("span", { class: "blau" }, h("b", {}, g.passend), "passend"), h("span", {}, h("b", {}, g.alle), "relevant"), h("span", {}, h("b", {}, g.pipeline), "in Pipeline")),
+      h("div", { class: "n" }, h("span", { class: "gruen" }, h("b", {}, g.passend), "passend"), h("span", {}, h("b", {}, g.alle), "relevant"), h("span", {}, h("b", {}, g.pipeline), "in Pipeline")),
       h("small", { class: "geld" }, g.vol ? "Passendes Volumen ca. " + kurzEuro(g.vol) : "Noch nichts Passendes"));
   })));
   $("leer").hidden = namen.length > 0;
@@ -406,31 +449,174 @@ async function akteAktion(pfad, daten) {
     const r = await api(pfad, daten);
     if (r.akte) S.akten = S.akten.map((k) => k.id === r.akte.id ? r.akte : k);
     zeichnen();
-    if (S.offen) { const a = S.daten.auftraege.find((x) => x.id === S.offen); if (a) detail(a, true); }
+    nachZeichnen();
     return r;
   } catch (e) { toast(e.message); }
 }
 const ordnerAuf = (id, bereich) => akteAktion("/api/v1/akte/oeffnen", { id, bereich: bereich || "" });
 
-function fortschritt(k) {
-  const n = k.punkte.length, fertig = n - k.offen;
-  const b = h("b");
-  b.style.width = (n ? 100 * fertig / n : 0) + "%";
-  return h("div", { class: "fortschritt", title: fertig + " von " + n + " erledigt" }, h("i", {}, b), h("span", {}, n ? fertig + " von " + n + " erledigt" : "keine Punkte"));
+/* Jeder Punkt liegt in genau 1 Spur: Entwurf von Claude zum Prüfen, baut Claude, braucht euch, fertig.
+   Ein älterer Server liefert status und baubar noch nicht, dann liegt alles Offene bei euch. */
+const SPUREN = ["entwurf", "claude", "ihr", "fertig"];
+const SPUR = { entwurf: "Entwurf prüfen", claude: "Baut Claude", ihr: "Braucht euch", fertig: "Fertig" };
+const SPUR_KURZ = { entwurf: "zum Prüfen", claude: "baut Claude", ihr: "braucht euch", fertig: "fertig" };
+const SPUR_IKON = { entwurf: "haken", claude: "funke", ihr: "person", fertig: "haken" };
+const spur = (p) => p.erledigt ? "fertig" : p.status === "entwurf" ? "entwurf" : p.baubar ? "claude" : "ihr";
+const zaehlen = (punkte) => punkte.reduce((z, p) => (z[spur(p)]++, z), { entwurf: 0, claude: 0, ihr: 0, fertig: 0 });
+const laeuft = (k) => !!(k.claude && k.claude.laeuft);
+// Namen aus Dateinamen lesbar machen, ohne Unterstriche und Bindestriche
+const anzeigeName = (n) => String(n).replace(/[_-]+/g, " ").replace(/\s{2,}/g, " ").trim();
+const kurzTitel = (k) => k.ordner.replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
+
+function fortschritt(k, z) {
+  const n = k.punkte.length;
+  return [h("div", { class: "balken", role: "img", "aria-label": z.fertig + " von " + n + " Punkten fertig" },
+    ["fertig", "entwurf", "claude", "ihr"].filter((s) => z[s]).map((s) => { const i = h("i", { class: "b-" + s }); i.style.flex = String(z[s]); return i; })),
+  h("div", { class: "balken-text" }, h("span", {}, h("i", { class: "b-fertig" }), z.fertig + " von " + n + " fertig"),
+    ["entwurf", "claude", "ihr"].filter((s) => z[s]).map((s) => h("span", {}, h("i", { class: "b-" + s }), z[s] + " " + SPUR_KURZ[s])))];
+}
+const claudeStatus = (k) => h("div", { class: "claude-laeuft" }, h("span", { class: "led laeuft" }),
+  "Claude baut gerade " + (k.claude.punkt ? "„" + anzeigeName(k.claude.punkt) + "“" : "alle baubaren Punkte") + ".",
+  h("button", { class: "textlink nur-lokal", type: "button", onclick: claudeFenster }, "Zusehen", ikon("pfeil")));
+
+// Bewerbungen mit offener Arbeit zuerst, dann nach Frist, abgelaufene Fristen ans Ende
+function aktenReihe() {
+  const heute = new Date().toISOString().slice(0, 10);
+  const frist = (k) => { const f = (auftragVon(k.id) || {}).frist || ""; return !f ? "9999" : f.slice(0, 10) < heute ? "9998" + f : f; };
+  const arbeit = (k) => !k.geladen || k.offen > 0;
+  return [...S.akten].sort((x, y) => (arbeit(y) - arbeit(x)) || frist(x).localeCompare(frist(y)));
 }
 
+/* Rechte Hälfte: Zahlen über alle Bewerbungen, darunter die gewählte Bewerbung mit ihren Spuren */
+function akten() {
+  const alle = S.akten.flatMap((k) => k.punkte);
+  const z = zaehlen(alle);
+  const zahl = (cls, n, name, text, spuren) => h("button", { class: "az " + cls, type: "button", disabled: !n,
+    title: n ? "Alle " + n + " Punkte zeigen" : null, onclick: () => sammelFenster(spuren) },
+    h("span", {}, ikon(SPUR_IKON[spuren[0]]), name), h("b", {}, n), h("small", {}, text));
+  $("autoZahlen").replaceChildren(
+    zahl("fertig", z.fertig, "Fertig", "von " + alle.length + " Punkten", ["fertig"]),
+    zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + " Entwürfe zum Prüfen" : "baut auf Knopfdruck", ["claude", "entwurf"]),
+    zahl("ihr", z.ihr, "Braucht euch", "mit allen Angaben", ["ihr"]));
+  const reihe = aktenReihe();
+  if (!reihe.length) {
+    $("akten").replaceChildren(h("p", { class: "akte-leer" }, S.netz ? "Noch keine Bewerbung. Bewerbungen legt Martin auf seinem Mac an, dann erscheinen sie hier."
+      : "Noch keine Bewerbung. Öffne in der Liste einen Auftrag und drücke Bewerben. Dann entsteht der Ordner mit allen Unterlagen und das CRM füllt aus."));
+    return zeilen($("akten"));
+  }
+  if (!reihe.some((k) => k.id === S.akte)) S.akte = reihe[0].id;
+  const reiter = h("div", { class: "akte-reiter", role: "tablist", "aria-label": "Bewerbungen" }, reihe.map((k) => {
+    const zk = zaehlen(k.punkte);
+    const marke = !k.geladen ? h("i", { class: "ihr", title: "Vergabeunterlagen fehlen" }, "!")
+      : zk.ihr ? h("i", { class: "ihr", title: zk.ihr + " braucht euch" }, zk.ihr)
+      : zk.claude + zk.entwurf ? h("i", { class: "claude", title: "Claude ist dran" }, zk.claude + zk.entwurf)
+      : h("i", { class: "fertig", title: "Alles fertig" }, ikon("haken"));
+    return h("button", { class: "akte-tab" + (k.id === S.akte ? " an" : ""), type: "button", role: "tab", "aria-selected": String(k.id === S.akte),
+      title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } }, h("span", {}, kurzTitel(k)), marke);
+  }));
+  $("akten").replaceChildren(reiter, akteKarte(akteVon(S.akte)));
+  // Die gewählte Bewerbung bleibt in der Reiterleiste sichtbar, ohne die Seite zu verschieben
+  const an = reiter.querySelector(".an");
+  if (an && an.offsetLeft + an.offsetWidth - reiter.offsetLeft > reiter.clientWidth) reiter.scrollLeft = an.offsetLeft - reiter.offsetLeft - 40;
+  zeilen($("akten"));
+}
+
+/* Firmendaten fürs Ausfüllen: je vollständiger, desto mehr füllt das CRM selbst. Nur auf Martins Mac. */
+function firmaKarte() {
+  const v = S.firma;
+  if (!v) return $("firmaKarte").replaceChildren();
+  const teil = (name, wert, von, text, ziel, anzeige) => {
+    const em = h("em");
+    em.style.width = Math.min(100, 100 * wert / Math.max(1, von)) + "%";
+    return h("button", { class: "fk" + (wert >= von ? " voll" : ""), type: "button", title: text, onclick: () => firmaFenster(ziel) },
+      h("span", {}, name), h("b", {}, anzeige || wert + " von " + von), h("i", {}, em));
+  };
+  $("firmaKarte").replaceChildren(
+    h("div", { class: "khead" }, h("h3", {}, "Firmendaten fürs Ausfüllen"), h("span", {}, "Je vollständiger, desto mehr füllt das CRM selbst")),
+    h("div", { class: "fk-reihe" },
+      teil("Angaben", v.felder, v.von, "Stammdaten und Erklärungen für jedes Formular", "fs-1"),
+      teil("Referenzen", v.referenzen, 3, "Das CRM setzt je Ausschreibung die 3 passendsten ein", "fs-referenzen", v.referenzen + " hinterlegt"),
+      teil("Nachweise", v.nachweise, v.nachweise_von, "Nachweise, die das CRM jeder Bewerbung beilegt", "fs-nachweise")));
+}
+
+// 1 Punkt als Knopf in der Farbe seiner Spur, Formulare zum Ausfüllen mit Büroklammer
+const pchip = (k, p) => h("button", { class: "pchip " + spur(p), type: "button", title: anzeigeName(p.punkt) + (p.hinweis ? "\n" + p.hinweis : ""),
+  onclick: () => punktFenster(k.id, p.punkt) }, ikon(spur(p) === "ihr" && p.art === "datei" ? "clip" : SPUR_IKON[spur(p)]), h("span", {}, anzeigeName(p.punkt)));
+
+function akteKarte(k) {
+  const a = auftragVon(k.id);
+  const z = zaehlen(k.punkte);
+  const lauf = laeuft(k);
+  const chips = (s) => k.punkte.filter((p) => spur(p) === s).map((p) => pchip(k, p));
+  const block = (s, extra) => z[s] ? h("div", { class: "spur " + s }, h("h5", {}, ikon(SPUR_IKON[s]), SPUR[s] + " · " + z[s]), h("div", { class: "pchips" }, chips(s)), extra) : null;
+  return h("article", { class: "akte", "aria-label": kurzTitel(k) },
+    h("button", { class: "akte-kopf", type: "button", title: "Alle Punkte, Ordner und Notizen", onclick: () => akteFenster(k.id) },
+      h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", {}, [a && a.auftraggeber, k.vergabenummer].filter(Boolean).join(" · ") || k.ordner)),
+      a ? fristZelle(a) : null),
+    k.punkte.length ? fortschritt(k, z) : null,
+    lauf ? claudeStatus(k) : null,
+    block("entwurf"),
+    block("claude", z.claude && !lauf ? h("div", { class: "spur-knopf nur-admin nur-lokal" },
+      h("button", { class: "btn klein", type: "button", onclick: () => claudeBauen(k.id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude),
+      h("small", {}, "Die Entwürfe landen im Ordner, ihr prüft sie hier.")) : null),
+    block("ihr"),
+    block("fertig"),
+    k.geladen ? null : unterlagenFehlen(k),
+    h("div", { class: "akte-fuss" },
+      h("button", { class: "btn zweit klein", type: "button", onclick: () => akteFenster(k.id) }, "Alle Punkte und Notizen"),
+      h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner"),
+      k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null));
+}
+
+// Gesperrte Plattformen wie evergabe: Unterlagen selbst herunterladen und hineinziehen, dann füllt das CRM aus
+const unterlagenFehlen = (k) => h("div", { class: "spur" },
+  h("p", { class: "akte-hinweis" }, "Die Vergabeunterlagen fehlen noch. " + (S.netz ? "Martin lädt sie auf seinem Mac hoch."
+    : "Lade sie auf der Vergabeplattform herunter und zieh sie hier hinein. Dann füllt das CRM alle Formulare aus.")),
+  ablage("Vergabeunterlagen hier hineinziehen", "Mehrere Dateien auf einmal, je bis 25 MB.", true, (name, inhalt) => anheften(k.id, "", name, inhalt)));
+
+/* Ablage für Dokumente: hineinziehen oder klicken. Nur auf Martins Mac, weil dabei Dateien entstehen. */
+const ENDUNGEN = ".pdf,.docx,.doc,.xlsx,.xls,.rtf,.odt,.ods,.txt,.png,.jpg,.jpeg,.zip";
+const lesen = (d) => new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1]); l.onerror = nein; l.readAsDataURL(d); });
+function ablage(text, klein, mehrere, hochladen) {
+  const datei = h("input", { type: "file", accept: ENDUNGEN, multiple: mehrere || null });
+  const zone = h("label", { class: "ablage nur-lokal" }, ikon("hoch"), h("b", {}, text), h("small", {}, klein), datei);
+  const los = async (liste) => {
+    if (!liste.length || zone.classList.contains("laedt")) return;
+    zone.classList.add("laedt");
+    for (const d of mehrere ? liste : liste.slice(0, 1)) {
+      if (d.size > 25 * 1024 * 1024) { toast(d.name + " ist größer als 25 MB."); continue; }
+      let inhalt;
+      try { inhalt = await lesen(d); } catch { toast(d.name + " ließ sich nicht lesen."); continue; }
+      if (!(await hochladen(d.name, inhalt))) break;
+    }
+    zone.classList.remove("laedt");
+    datei.value = "";
+  };
+  datei.addEventListener("change", () => los([...datei.files]));
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("drueber"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("drueber"));
+  zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("drueber"); los([...e.dataTransfer.files]); });
+  return zone;
+}
+async function anheften(id, punkt, name, inhalt) {
+  const r = await akteAktion("/api/v1/akte/anheften", { id, punkt, name, inhalt });
+  if (r) toast(punkt ? "Angeheftet: " + name + ". Der Punkt ist erledigt." : name + " liegt jetzt in den Vergabeunterlagen. Das CRM füllt neu aus.");
+  return !!r;
+}
+
+/* 1 Zeile je Punkt im Fenster der Bewerbung: Haken, Name mit Hinweis, Klick zeigt alle Angaben, × nur bei eigenen Punkten */
 function punktZeile(k, p) {
-  const box = h("input", { type: "checkbox" });
+  const box = h("input", { type: "checkbox", "aria-label": anzeigeName(p.punkt) + " erledigt" });
   box.checked = p.erledigt;
   box.addEventListener("change", () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, erledigt: box.checked }));
   const fehlt = (p.fehlt || "").split("; ").filter(Boolean);
-  return h("li", { class: p.erledigt ? "fertig" : "" },
-    h("label", {}, box, h("span", {}, p.punkt,
-      p.hinweis ? h("small", { class: "hinw" }, p.hinweis) : null)),
-    // Firmendaten pflegt nur der Mac: im Netz steht nur, was fehlt
-    fehlt.length ? (S.netz ? h("small", { class: "fehlt" }, "Fehlt: " + fehlt.join(", "))
-      : h("button", { class: "fehlt nur-admin", type: "button", title: "In den Firmendaten ergänzen", onclick: () => firmaFenster() }, "Fehlt: " + fehlt.join(", "))) : null,
-    p.art === "aufgabe" && !p.auto ? h("button", { class: "x", type: "button", title: "Punkt löschen",
+  const unter = [p.hinweis, fehlt.length ? "Fehlt: " + fehlt.join(", ") : ""].filter(Boolean).join(" · ");
+  const auf = () => punktFenster(k.id, p.punkt);
+  return h("li", { class: spur(p) },
+    box,
+    h("button", { class: "punkt-knopf", type: "button", onclick: auf }, h("b", {}, anzeigeName(p.punkt)), unter ? h("small", {}, unter) : null),
+    h("span", { class: "pfeil", "aria-hidden": "true", onclick: auf }, "›"),
+    p.art === "aufgabe" && !p.auto ? h("button", { class: "x", type: "button", title: "Punkt löschen", "aria-label": "Punkt löschen",
       onclick: () => akteAktion("/api/v1/akte/punkt", { id: k.id, punkt: p.punkt, loeschen: true }) }, "×") : null);
 }
 
@@ -442,56 +628,132 @@ function akteInhalt(k, a) {
   const notiz = h("textarea", { placeholder: "Arbeitsstand: was ist erledigt, was fehlt, wer macht was …" });
   notiz.value = (a && a.notiz) || "";
   notiz.addEventListener("blur", () => { if (a && notiz.value !== (a.notiz || "")) speichern(a.id, "notiz", notiz.value); });
-  // Was das System ausgefüllt hat, und was ihr macht. Lesen und Partnerformulare zählen nicht mit.
-  const sys = k.punkte.filter((p) => p.gruppe === "system"), ihr = k.punkte.filter((p) => p.gruppe !== "system");
-  const fertigSys = sys.filter((p) => p.erledigt).length;
+  // Alle Punkte nach Spuren, dann Ordner mit Ablage für Nachträge, Lesestoff, Ausfüllhilfe und Arbeitsstand
+  const z = zaehlen(k.punkte);
   const unterlagen = k.unterlagen || [];
   const kopieren = (wert) => navigator.clipboard?.writeText(wert).then(() => toast("Kopiert: " + wert)).catch(() => toast(wert));
-  return h("div", { class: "akte-inhalt" },
+  return h("div", {},
     k.da ? null : h("p", { class: "warn" }, "Ordner nicht gefunden. Wurde er in OneDrive verschoben oder umbenannt?"),
-    h("div", { class: "bereiche" }, k.bereiche.map((b) =>
-      h("button", { class: "bereich", type: "button", title: b.name + " im Finder öffnen", onclick: () => ordnerAuf(k.id, b.name) },
-        h("b", {}, b.anzahl), h("span", {}, BEREICH[b.name] || b.name)))),
-    sys.length ? h("h5", {}, "Füllt das System · " + fertigSys + " von " + sys.length + " fertig") : null,
-    sys.length ? h("ul", { class: "punkte" }, sys.map((p) => punktZeile(k, p))) : null,
-    h("h5", {}, sys.length ? "Macht ihr · " + ihr.filter((p) => !p.erledigt).length + " offen" : "Zu erledigen"),
-    h("ul", { class: "punkte" }, ihr.map((p) => punktZeile(k, p))),
-    h("div", { class: "feld" }, neu),
-    unterlagen.length ? h("details", { class: "unterlagen" }, h("summary", {}, unterlagen.length + " Unterlagen nur zum Lesen oder für Partner"),
-      h("ul", {}, unterlagen.map((u) => h("li", {}, u.punkt, h("small", {}, u.gruppe === "entfaellt" ? (u.hinweis || "entfällt") : "lesen"))))) : null,
-    k.hilfe && k.hilfe.length ? h("details", { class: "unterlagen hilfe" }, h("summary", {}, "Ausfüllhilfe zum Kopieren"),
-      h("ul", {}, k.hilfe.filter(([, w]) => w).map(([n, w]) => h("li", {}, h("small", {}, n),
-        h("button", { class: "kopie", type: "button", title: "Kopieren", onclick: () => kopieren(w) }, w))))) : null,
-    h("h5", {}, "Arbeitsstand"),
-    h("div", { class: "feld" }, notiz),
+    SPUREN.filter((s) => z[s]).map((s) => h("div", { class: "d-sek" }, h("h4", { class: s }, SPUR[s] + " · " + z[s]),
+      h("ul", { class: "punkte" }, k.punkte.filter((p) => spur(p) === s).map((p) => punktZeile(k, p))))),
+    h("div", { class: "feld eigener" }, neu),
+    h("div", { class: "d-sek" }, h("h4", {}, "Ordner"),
+      h("div", { class: "bereiche" }, k.bereiche.map((b) =>
+        h("button", { class: "bereich", type: "button", title: b.name + " im Finder öffnen", onclick: () => ordnerAuf(k.id, b.name) },
+          h("b", {}, b.anzahl), h("span", {}, BEREICH[b.name] || b.name)))),
+      k.geladen ? ablage("Nachtrag oder weitere Vergabeunterlagen hineinziehen", "Sie landen in 01 VERGABEUNTERLAGEN. Danach füllt das CRM alle Formulare neu aus.", true, (n, inhalt) => anheften(k.id, "", n, inhalt)) : null,
+      unterlagen.length ? h("details", { class: "unterlagen" }, h("summary", {}, unterlagen.length + " Unterlagen nur zum Lesen oder für Partner"),
+        h("ul", {}, unterlagen.map((u) => h("li", {}, anzeigeName(u.punkt), h("small", {}, u.gruppe === "entfaellt" ? (u.hinweis || "entfällt") : "lesen"))))) : null,
+      k.hilfe && k.hilfe.length ? h("details", { class: "unterlagen hilfe" }, h("summary", {}, "Ausfüllhilfe zum Kopieren"),
+        h("ul", {}, k.hilfe.filter(([, w]) => w).map(([n, w]) => h("li", {}, h("small", {}, n),
+          h("button", { class: "kopie", type: "button", title: "Kopieren", onclick: () => kopieren(w) }, w))))) : null),
+    h("div", { class: "d-sek" }, h("h4", {}, "Arbeitsstand"), h("div", { class: "feld" }, notiz)),
     h("div", { class: "d-aktionen" },
-      h("button", { class: "btn nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, "Ordner öffnen"),
+      h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner öffnen"),
       k.geladen ? h("button", { class: "btn zweit nur-admin nur-lokal", type: "button", title: "Alle Formulare mit den aktuellen Firmendaten neu ausfüllen",
         onclick: async () => { if (await akteAktion("/api/v1/akte/ausfuellen", { id: k.id })) toast("Neu ausgefüllt"); } }, "Neu ausfüllen") : null,
-      k.unterlagen_link ? h("a", { class: "btn zweit", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform ↗") : null,
+      k.unterlagen_link ? h("a", { class: "btn zweit", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null,
       a ? h("button", { class: "btn zweit", type: "button", onclick: () => detail(a) }, "Auftrag ansehen") : null));
 }
 
-function bewerbungen() {
-  const A = S.daten.auftraege;
-  $("liste").replaceChildren(h("div", { class: "akten" }, S.akten.map((k) => {
-    const a = A.find((x) => x.id === k.id);
-    const d = h("details", { class: "akte" });
-    d.open = S.auf.has(k.id);
-    d.addEventListener("toggle", () => { d.open ? S.auf.add(k.id) : S.auf.delete(k.id); });
-    d.append(
-      h("summary", {},
-        h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : k.ordner), h("small", {}, k.ordner + (a && a.auftraggeber ? " · " + a.auftraggeber : ""))),
-        a ? fristZelle(a) : h("div"),
-        h("div", { class: "akte-zahl" }, h("b", {}, k.dateien), h("small", {}, "Dateien")),
-        h("div", { class: "akte-zahl" + (k.offen ? " offen" : "") }, h("b", {}, k.offen), h("small", {}, "offen")),
-        fortschritt(k),
-        a ? h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)) : h("span")),
-      akteInhalt(k, a));
-    return d;
-  })));
-  $("leer").hidden = S.akten.length > 0;
-  $("leer").textContent = "Noch keine Bewerbung. Öffne einen Auftrag und drücke „Bewerben“, dann entsteht der Ordner in OneDrive mit allen Unterlagen.";
+/* Seitenfenster einer Bewerbung: Fortschritt, Claude, alle Punkte, Ordner, Unterlagen, Ausfüllhilfe, Arbeitsstand */
+function akteFenster(id) {
+  const k = akteVon(id);
+  if (!k) return schliessen();
+  const a = auftragVon(id);
+  const z = zaehlen(k.punkte);
+  oeffnen(h("div", {},
+    h("div", { class: "d-kopf" },
+      h("div", { class: "chips" }, h("span", { class: "chip an" }, ikon("ordner"), "Bewerbung"), a ? h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)) : null),
+      h("h2", {}, a ? a.titel : kurzTitel(k)),
+      h("p", {}, [a && a.auftraggeber, a && a.frist ? "Abgabe bis " + datum(a.frist) : null].filter(Boolean).join(" · ") || k.ordner)),
+    k.punkte.length ? h("div", { class: "d-sek balken-box" }, fortschritt(k, z)) : null,
+    laeuft(k) ? claudeStatus(k) : null,
+    z.claude && !laeuft(k) ? h("div", { class: "d-aktionen nur-admin nur-lokal" }, h("button", { class: "btn", type: "button", onclick: () => claudeBauen(id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude)) : null,
+    k.geladen ? null : h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Vergabeunterlagen fehlen"), unterlagenFehlen(k)),
+    akteInhalt(k, a)), { art: "akte", id });
+}
+
+/* Seitenfenster eines Punkts: was verlangt ist, was in den Firmendaten fehlt, die Datei, Anheften und Claude */
+function punktFenster(id, name) {
+  const k = akteVon(id);
+  const p = k && k.punkte.find((x) => x.punkt === name);
+  if (!p) return k ? akteFenster(id) : schliessen();
+  const s = spur(p), lauf = laeuft(k);
+  const fehlt = (p.fehlt || "").split("; ").filter(Boolean);
+  const details = p.details || [];
+  const haken = (wert) => akteAktion("/api/v1/akte/punkt", { id, punkt: p.punkt, erledigt: wert });
+  const bereich = p.bereich || (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT");
+  const eigen = p.art === "aufgabe" && !p.auto;
+  oeffnen(h("div", {},
+    h("button", { class: "zurueck", type: "button", onclick: () => akteFenster(id) }, "‹", h("span", {}, kurzTitel(k))),
+    h("div", { class: "d-kopf" },
+      h("div", { class: "chips" }, h("span", { class: "chip " + s }, ikon(SPUR_IKON[s]), SPUR[s]), h("span", { class: "chip" }, p.art === "datei" ? "Formular" : "Aufgabe")),
+      h("h2", {}, anzeigeName(p.punkt)),
+      p.hinweis ? h("p", {}, p.hinweis) : null),
+    h("div", { class: "d-aktionen" },
+      s === "claude" && !lauf ? h("button", { class: "btn nur-admin nur-lokal", type: "button", onclick: () => claudeBauen(id, p.punkt) }, ikon("funke"), "Claude baut das") : null,
+      s === "entwurf" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt") : null,
+      s === "ihr" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Erledigt") : null,
+      s === "claude" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(true) }, "Selbst erledigt") : null,
+      s === "fertig" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(false) }, "Wieder öffnen") : null),
+    lauf ? claudeStatus(k) : null,
+    h("div", { class: "d-sek" }, h("h4", {}, "Das ist verlangt"),
+      details.length ? h("ul", { class: "verlangt" }, details.map((d) => h("li", { class: /^Ausweg/.test(d.text) ? "ausweg" : "" }, d.text, d.quelle ? h("small", {}, "Aus " + d.quelle) : null)))
+        : h("p", { class: "hinweis" }, eigen ? "Eigener Punkt, kein Formular aus den Vergabeunterlagen."
+          : S.netz ? "Die genauen Angaben aus den Unterlagen stehen im Dashboard auf Martins Mac." : "In den Unterlagen steht dazu nichts Genaues. Die Vergabeunterlagen liegen im Ordner.")),
+    fehlt.length ? h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Fehlt in den Firmendaten"),
+      h("div", { class: "fehlt-liste" }, fehlt.map((f) => h("span", { class: "chip ihr" }, f))),
+      h("button", { class: "btn zweit klein nur-admin nur-lokal", type: "button", onclick: () => firmaFenster() }, "Firmendaten ergänzen")) : null,
+    p.datei ? h("div", { class: "d-sek" }, h("h4", {}, "Datei"), h("div", { class: "datei-zeile" }, ikon("clip"), h("b", {}, p.datei.split("/").pop()),
+      h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(id, bereich) }, ikon("ordner"), "Im Ordner zeigen"))) : null,
+    s === "fertig" ? null : h("div", { class: "d-sek" }, h("h4", {}, "Dokument anheften"),
+      S.netz ? h("p", { class: "hinweis" }, "Anheften geht im Dashboard auf Martins Mac, weil dabei eine Datei entsteht.") : null,
+      ablage("Fertiges Dokument hier hineinziehen oder klicken", "PDF, Word oder Excel bis 25 MB. Es landet in " + (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT") + " und der Punkt ist erledigt.", false, (n, inhalt) => anheften(id, p.punkt, n, inhalt)))),
+    { art: "punkt", id, punkt: p.punkt });
+}
+
+/* Alle Punkte einer Spur über alle Bewerbungen, zum Beispiel alles, was euch braucht */
+function sammelFenster(spuren) {
+  const gruppen = S.akten.map((k) => ({ k, punkte: k.punkte.filter((p) => spuren.includes(spur(p))) })).filter((g) => g.punkte.length);
+  if (!gruppen.length) return schliessen();
+  oeffnen(h("div", {},
+    h("div", { class: "d-kopf" }, h("h2", {}, spuren.map((s) => SPUR[s]).join(" und ")), h("p", {}, "Klick auf einen Punkt zeigt, was verlangt ist, und nimmt das fertige Dokument an.")),
+    gruppen.map(({ k, punkte }) => h("div", { class: "d-sek" }, h("h4", {}, kurzTitel(k)),
+      h("div", { class: "pchips" }, punkte.map((p) => pchip(k, p)))))),
+    { art: "sammel", spuren });
+}
+
+// Das offene Seitenfenster mit frischen Daten neu zeichnen, ohne Scrollposition oder laufende Eingaben zu verlieren
+function nachZeichnen() {
+  const f = S.fenster, fokus = document.activeElement;
+  if (!f || !$("drawer").classList.contains("offen")) return;
+  if ($("drawer").contains(fokus) && (fokus.tagName === "TEXTAREA" || (fokus.tagName === "INPUT" && !/checkbox|file/.test(fokus.type)))) return;
+  const y = $("drawer").scrollTop;
+  if (f.art === "akte") akteFenster(f.id);
+  else if (f.art === "punkt") punktFenster(f.id, f.punkt);
+  else if (f.art === "sammel") sammelFenster(f.spuren);
+  else if (f.art === "auftrag" && auftragVon(f.id)) detail(auftragVon(f.id));
+  $("drawer").scrollTop = y;
+}
+
+/* Claude baut die baubaren Punkte einer Bewerbung auf Martins Mac, als Entwurf zum Prüfen */
+async function claudeBauen(id, punkt) {
+  const r = await akteAktion("/api/v1/akte/claude", punkt ? { id, punkt } : { id });
+  if (!r) return;
+  toast("Claude baut jetzt " + (punkt ? "„" + anzeigeName(punkt) + "“" : "alle baubaren Punkte") + ". Die Entwürfe erscheinen hier zum Prüfen.");
+  claudeBeobachten(true);
+}
+function claudeBeobachten(gestartet) {
+  clearTimeout(claudeBeobachten.z);
+  if (gestartet) claudeBeobachten.lief = true;
+  claudeBeobachten.z = setTimeout(async () => {
+    try { S.akten = await api("/api/v1/akten"); } catch { return claudeBeobachten(); }
+    akten();
+    nachZeichnen();
+    if (S.akten.some(laeuft)) { claudeBeobachten.lief = true; return claudeBeobachten(); }
+    if (claudeBeobachten.lief) { claudeBeobachten.lief = false; toast("Claude ist fertig. Die Entwürfe stehen unter Entwurf prüfen."); }
+  }, 4000);
 }
 
 /* ---------- Firma: einmal hinterlegen, jede Bewerbung füllt sich damit ---------- */
@@ -502,6 +764,7 @@ async function firmaSpeichern(pfad, daten, was) {
     const r = await api(pfad, daten);
     toast(was + " gespeichert. Alle Bewerbungen werden neu ausgefüllt.");
     if ($("firmaStand") && r.vollstaendig) $("firmaStand").textContent = standText(r.vollstaendig);
+    if (r.vollstaendig) { S.firma = r.vollstaendig; firmaKarte(); }
     return r;
   } catch (e) { toast(e.message); return null; }
 }
@@ -609,7 +872,8 @@ function pruefMarke(a) {
   if (!p || p.ampel === "offen") return null;
   const n = p.befunde.filter((f) => f.stufe === p.ampel).length;
   return h("span", { class: "pruef-badge " + p.ampel, title: p.befunde.map((f) => f.text).join(", ") || "Keine Haken gefunden" },
-    p.ampel === "gruen" ? "✓ Unterlagen ok" : p.ampel === "rot" ? "✕ " + p.befunde[0].text : "! " + n + " Haken");
+    p.ampel === "gruen" ? "✓ Unterlagen ok" : p.ampel === "rot" ? "✕ " + p.befunde[0].text
+      : n === 1 ? "! " + p.befunde.find((f) => f.stufe === "gelb").text : "! " + n + " Haken");
 }
 function pruefBlock(a) {
   const p = a.pruefung;
@@ -646,25 +910,32 @@ function bewerbenBlock(a) {
   // Ordner anlegen und Unterlagen laden schreibt Dateien: das geht nur auf Martins Mac, nie aus dem Netz
   if (!k && S.netz) return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "hinweis" }, "Die Bewerbung legt Martin im Dashboard auf seinem Mac an, weil dabei Dateien entstehen."));
-  if (k) return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
-    h("p", { class: "akte-kurz" }, k.ordner, h("br"), k.dateien + " Dateien, " + k.offen + " von " + k.punkte.length + " Punkten offen"),
-    h("div", { class: "d-aktionen" },
-      h("button", { class: "btn nur-lokal", type: "button", onclick: () => ordnerAuf(a.id) }, "Ordner öffnen"),
-      h("button", { class: "btn zweit", type: "button", onclick: () => { schliessen(); S.tab = "bewerbungen"; S.stufe = null; S.auf.add(a.id); zeichnen(); } }, "Zur Bewerbung")));
+  if (k) {
+    const z = zaehlen(k.punkte);
+    return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
+      h("p", { class: "akte-kurz" }, k.ordner, h("br"), z.fertig + " von " + k.punkte.length + " Punkten fertig"
+        + (z.ihr ? ", " + z.ihr + " braucht euch" : "") + (z.claude ? ", " + z.claude + " baut Claude" : "")),
+      h("div", { class: "d-aktionen" },
+        h("button", { class: "btn", type: "button", onclick: () => { S.akte = a.id; akten(); akteFenster(a.id); } }, "Zur Bewerbung"),
+        h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(a.id) }, ikon("ordner"), "Ordner öffnen")));
+  }
   const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
-  const kurz =h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
-  const knopf = h("button", { class: "btn", type: "button" }, "📁 Bewerben: Ordner anlegen und Unterlagen laden");
+  const kurz = h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
+  const text = () => [ikon("ordner"), "Bewerben: Ordner anlegen und Unterlagen laden"];
+  const knopf = h("button", { class: "btn", type: "button" }, ...text());
   knopf.addEventListener("click", async () => {
     knopf.disabled = true;
     knopf.textContent = "Lade Unterlagen …";
     const r = await akteAktion("/api/v1/akte", { id: a.id, link: link.value.trim(), kurzname: kurz.value.trim() });
     if (r && wartet(r, "Bewerbungsordner")) { knopf.textContent = "Ordner beauftragt"; return; }
     if (r) {
-      S.akten = await api("/api/v1/akten").catch(() => S.akten);
       toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
+      // Die neue Bewerbung steht danach rechts oben und ihr Fenster ist offen
+      S.akte = a.id;
       await laden();
-    } else { knopf.disabled = false; knopf.textContent = "📁 Bewerben: Ordner anlegen und Unterlagen laden"; }
+      if (akteVon(a.id)) akteFenster(a.id);
+    } else { knopf.disabled = false; knopf.replaceChildren(...text()); }
   });
   return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "hinweis" }, auto ? "Die Unterlagen lädt das CRM selbst von der Plattform." :
@@ -675,8 +946,14 @@ function bewerbenBlock(a) {
 }
 
 /* ---------- Seitenfenster ---------- */
-function oeffnen(inhalt) {
+// fenster sagt, was offen ist ({ art, id, punkt }), damit nachZeichnen es mit frischen Daten neu zeichnen kann.
+// Ein anderes Fenster beginnt oben, dasselbe behält die Scrollposition.
+function oeffnen(inhalt, fenster) {
+  const anders = !$("drawer").classList.contains("offen") || JSON.stringify(fenster || null) !== JSON.stringify(S.fenster);
+  S.fenster = fenster || null;
   $("drawerInhalt").replaceChildren(inhalt);
+  zeilen($("drawerInhalt"));
+  if (anders) $("drawer").scrollTop = 0;
   $("drawer").classList.add("offen");
   $("drawer").setAttribute("aria-hidden", "false");
   $("scrim").hidden = false;
@@ -687,7 +964,7 @@ function schliessen() {
   $("drawer").setAttribute("aria-hidden", "true");
   $("scrim").hidden = true;
   document.body.classList.remove("offen");
-  S.offen = null;
+  S.fenster = null;
 }
 
 async function speichern(id, feld, wert) {
@@ -697,8 +974,7 @@ async function speichern(id, feld, wert) {
   } catch (e) { toast(e.message); }
 }
 
-function detail(a, still) {
-  S.offen = a.id;
+function detail(a) {
   const skala = (name, wert, text) => {
     const em = h("em");
     em.style.width = wert + "%";
@@ -726,7 +1002,7 @@ function detail(a, still) {
       h("h2", {}, a.titel),
       h("p", {}, [a.auftraggeber, a.ort].filter(Boolean).join(", "))),
     h("div", { class: "d-aktionen" },
-      a.link ? h("a", { class: "btn", href: a.link, target: "_blank", rel: "noopener noreferrer" }, "Ausschreibung öffnen ↗") : null,
+      a.link ? h("a", { class: "btn", href: a.link, target: "_blank", rel: "noopener noreferrer" }, "Ausschreibung öffnen", ikon("pfeil")) : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "vorgemerkt") }, "Vormerken") : null,
       a.stufe === "neu" ? h("button", { class: "btn zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Verwerfen") : null),
     pruefBlock(a),
@@ -738,10 +1014,10 @@ function detail(a, still) {
         skala("Portfolio Fit", a.fit, "Wie gut es zu dem passt, was wir heute bauen"),
         skala("Technische Umsetzung", a.umsetzung, "Wie schnell wir es selbst liefern")),
       h("ul", { class: "gruende" },
-        a.schnell ? h("li", { class: "chip an" }, "⚡ In 1 Woche machbar") : null,
+        a.schnell ? h("li", { class: "chip an" }, ikon("blitz"), "In 1 Woche machbar") : null,
         (a.tempo_gruende || []).map((g) => h("li", { class: "chip" + (/^Preis/.test(g) ? "" : " aus") }, g)),
         a.stichworte.map((w) => h("li", { class: "chip" }, "Treffer: " + w)),
-        a.vorgaben.map((v) => h("li", { class: "chip vg" }, "🎙 " + v.text)),
+        a.vorgaben.map((v) => h("li", { class: "chip vg" }, ikon("mic"), v.text)),
         a.gruende.map((g) => h("li", { class: "chip" + (/Betrieb|groß|knapp|TYPO3|Schnittstellen/.test(g) ? " aus" : "") }, g)))),
     h("div", { class: "d-sek" }, h("h4", {}, "Eckdaten"),
       h("div", { class: "fakten" },
@@ -770,11 +1046,7 @@ function detail(a, still) {
       h("div", { class: "feld" }, h("label", {}, "Notiz (speichert beim Verlassen des Feldes)"), notiz)),
     a.beschreibung ? h("div", { class: "d-sek" }, h("h4", {}, "Beschreibung aus der Meldung"), h("div", { class: "beschr" }, a.beschreibung)) : null,
     h("div", { class: "d-sek" }, h("h4", {}, "Verlauf"), verlauf));
-  if (still && $("drawer").classList.contains("offen")) {
-    const y = $("drawer").scrollTop;
-    $("drawerInhalt").replaceChildren(inhalt);
-    $("drawer").scrollTop = y;
-  } else oeffnen(inhalt);
+  oeffnen(inhalt, { art: "auftrag", id: a.id });
 }
 
 function neuFormular() {
@@ -786,9 +1058,9 @@ function neuFormular() {
       const r = await api("/api/v1/manuell", Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value])));
       if (wartet(r, "Auftrag von Hand")) { schliessen(); return; }
       toast("Auftrag angelegt und vorgemerkt");
-      S.offen = r.id;
       S.tab = "pipeline";
       await laden();
+      if (auftragVon(r.id)) detail(auftragVon(r.id));
     } catch (err) { toast(err.message); }
   } },
     h("div", { class: "d-kopf" }, h("h2", {}, "Auftrag von Hand anlegen"), h("p", {}, "Für Funde von Lukas, aus Mails oder von Plattformen ohne offene Daten.")),
@@ -942,5 +1214,9 @@ $("drawerClose").addEventListener("click", schliessen);
 $("scrim").addEventListener("click", schliessen);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") schliessen(); });
 mikrofon();
+// Auf dem Mobilgerät passt nur ein kurzer Platzhalter in das Befehlsfeld
+if (matchMedia("(max-width: 700px)").matches) $("befehlText").placeholder = "Was soll Claude bauen?";
 konto().then((ok) => ok && laden().then(abrufStatus)).catch((e) => { $("leer").hidden = false; $("leer").textContent = "Server nicht erreichbar: " + e.message; });
-setInterval(() => { if (!document.hidden && !S.offen) laden().catch(() => {}); }, 120000);
+setInterval(() => { if (!document.hidden && !S.fenster) laden().catch(() => {}); }, 120000);
+// Eine Datei neben die Ablage fallen lassen würde sie im Browser öffnen und das Dashboard verlassen
+for (const art of ["dragover", "drop"]) addEventListener(art, (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
