@@ -547,7 +547,9 @@ function fortschritt(k, z) {
   h("div", { class: "auto-zahlen" },
     zahl("fertig", z.fertig, "Fertig", "von " + n + " Punkten", ["fertig"]),
     zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + (z.entwurf === 1 ? " Entwurf" : " Entwürfe") + " zum Prüfen"
-      : S.daten && S.daten.automatik && S.daten.automatik.an ? "baut von selbst" : "baut auf Knopfdruck", ["claude", "entwurf"]),
+      : S.daten && S.daten.automatik && S.daten.automatik.an ? "baut von selbst"
+      // Online ohne Claude Knopf (Netzfunktion noch ohne „claude“) gibt es hier keinen Knopf, gebaut wird an Martins Mac
+      : S.netz && !netzKann("claude") ? "baut an Martins Mac" : "baut auf Knopfdruck", ["claude", "entwurf"]),
     zahl("ihr", z.ihr, "Braucht euch", "offen bei euch", ["ihr"]))];
 }
 // Was Claude in dieser Bewerbung gerade tut: baut (mit Punkt) oder wartet (Martins Mac arbeitet 1 Lauf nach dem anderen ab)
