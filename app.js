@@ -1284,7 +1284,9 @@ function unterschriftTeil(k, p, s, d) {
   if (!u) return [standKarte(s, s === "fertig" ? "Unterschrieben" : "Noch nicht unterschrieben", S.netz ? "Unterschreiben geht nur auf Martins Mac." : p.hinweis)];
   const preisFehlt = /Preis/.test(p.fehlt || "");
   const klick = async (setzen) => {
-    if (await akteAktion("/api/v1/akte/unterschrift", { id: k.id, setzen })) toast(setzen ? "Unterschrieben. Ort, Datum und Name stehen jetzt in den Formularen." : "Unterschrift zurückgenommen.");
+    if (await akteAktion("/api/v1/akte/unterschrift", { id: k.id, setzen })) toast(setzen
+      ? "Unterschrieben. Ort, Datum und Name stehen in den Formularen" + (k.mappe_kurz ? ", die Mappe baut sich mit Handschrift neu." : ".")
+      : "Unterschrift zurückgenommen" + (k.mappe_kurz ? ", die Mappe baut sich neu." : "."));
   };
   const karte = u.datum
     ? standKarte(s, "Unterschrieben am " + u.datum, "Von " + u.wer + (u.zeit ? " um " + u.zeit + " Uhr" : "") + " in Textform.\nÄndert sich der Preis, ist die Unterschrift wieder offen.",
@@ -1294,9 +1296,64 @@ function unterschriftTeil(k, p, s, d) {
         + (preisFehlt ? "Erst den Preis eintragen, dann unterschreiben." : "1 Klick, dann stehen Ort, Datum und Name in allen Formularen."),
       preisFehlt ? h("button", { class: "btn", type: "button", onclick: () => punktFenster(k.id, "Preis eintragen") }, "Zuerst den Preis eintragen", ikon("weiter"))
         : h("button", { class: "btn", type: "button", disabled: !u.wer, onclick: () => klick(true) }, ikon("haken"), "Unterschreiben"));
-  return [karte, dateienSek(d, "Diese Formulare tragen die Unterschrift"),
+  return [karte, S.netz ? null : handschriftTeil(k), dateienSek(d, "Diese Formulare tragen die Unterschrift"),
     !u.datum && k.klaeren && k.klaeren.length ? h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Vorher mit Léon klären"),
       h("ul", { class: "verlangt klaeren" }, k.klaeren.map((x) => h("li", { class: "ausweg" }, x)))) : null];
+}
+
+// Handschrift: 1 Mal zeichnen, sie bleibt nur auf diesem Mac. Nach dem Klick „Unterschreiben“ setzt die Mappe sie über jede Unterschriftszeile.
+function handschriftTeil(k) {
+  const sek = h("div", { class: "d-sek handschrift nur-lokal" }, h("h4", {}, "Handschrift"));
+  const zeigen = async () => {
+    let st = { da: false };
+    try { st = await api("/api/v1/handschrift"); } catch (e) { /* ohne Server bleibt das Feld zum Zeichnen */ }
+    sek.replaceChildren(h("h4", {}, "Handschrift"), st.da ? fertig(st) : feld());
+  };
+  const fertig = (st) => h("div", { class: "hs-fertig" },
+    h("img", { class: "hs-bild", src: "/api/v1/handschrift.png?t=" + Date.now(), alt: "Hinterlegte Handschrift" }),
+    h("p", { class: "hinweis" }, "Hinterlegt am " + st.zeit + ".\nSie steht nur auf diesem Mac und kommt beim Bau der Mappe über jede Unterschriftszeile, sobald unterschrieben ist."),
+    h("div", { class: "hs-knoepfe" },
+      h("button", { class: "btn zweit klein", type: "button", onclick: () => { sek.replaceChildren(h("h4", {}, "Handschrift"), feld()); } }, "Neu zeichnen"),
+      h("button", { class: "textlink", type: "button", onclick: async () => {
+        try { await api("/api/v1/handschrift", { loeschen: true }); toast("Handschrift entfernt, sie liegt im Papierkorb."); zeigen(); } catch (e) { toast(e.message); }
+      } }, "Entfernen")));
+  const feld = () => {
+    const c = h("canvas", { class: "hs-feld", width: "900", height: "300", "aria-label": "Feld zum Unterschreiben" });
+    const g = c.getContext("2d");
+    let zieht = false, leer = true, x0 = 0, y0 = 0;
+    const punkt = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+    g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = 6; g.strokeStyle = "#10224a";
+    c.addEventListener("pointerdown", (e) => { zieht = true; [x0, y0] = punkt(e); c.setPointerCapture(e.pointerId); e.preventDefault(); });
+    c.addEventListener("pointermove", (e) => {
+      if (!zieht) return;
+      const [x, y] = punkt(e);
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+      x0 = x; y0 = y; leer = false; e.preventDefault();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => c.addEventListener(t, () => { zieht = false; }));
+    // Nur den gezeichneten Bereich speichern, mit etwas Luft, transparent
+    const zuschneiden = () => {
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      let l = c.width, o = c.height, r = 0, u = 0;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3]) { l = Math.min(l, x); r = Math.max(r, x); o = Math.min(o, y); u = Math.max(u, y); }
+      const rand = 8, b = Math.min(c.width, r + rand) - Math.max(0, l - rand), hh = Math.min(c.height, u + rand) - Math.max(0, o - rand);
+      const z = h("canvas", { width: String(b), height: String(hh) });
+      z.getContext("2d").drawImage(c, Math.max(0, l - rand), Math.max(0, o - rand), b, hh, 0, 0, b, hh);
+      return z.toDataURL("image/png");
+    };
+    return h("div", { class: "hs-zeichnen" },
+      h("p", { class: "hinweis" }, (k.unterschrift && k.unterschrift.wer ? "Hier unterschreibt " + k.unterschrift.wer + ", so wie in den Formularen.\n" : "")
+        + "Mit Finger, Stift oder Maus unterschreiben.\nDie Handschrift bleibt auf diesem Mac und geht nie ins Netz, nach OneDrive oder zu Claude."),
+      c,
+      h("div", { class: "hs-knoepfe" },
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          if (leer) return toast("Bitte zuerst im Feld unterschreiben.");
+          try { await api("/api/v1/handschrift", { bild: zuschneiden() }); toast("Handschrift hinterlegt."); zeigen(); } catch (e) { toast(e.message); }
+        } }, ikon("haken"), "Handschrift speichern"),
+        h("button", { class: "btn zweit klein", type: "button", onclick: () => { g.clearRect(0, 0, c.width, c.height); leer = true; } }, "Leeren")));
+  };
+  zeigen();
+  return sek;
 }
 
 // Einreichen macht immer ein Mensch: was noch fehlt, führt zum passenden Punkt, sonst die 3 Schritte mit Dateien
