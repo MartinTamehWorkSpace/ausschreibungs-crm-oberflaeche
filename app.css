@@ -536,8 +536,8 @@ body.mitarbeiter .geld { visibility: hidden; }
   .fk span { font-size: 8.5px; letter-spacing: .06em; }
   .fk b { font-size: 13px; }
   .pipe { gap: 6px; }
-  .stage { padding: 9px 10px; border-radius: 12px; }
-  .stage .k { gap: 5px; align-items: flex-start; white-space: normal; font-size: 8.5px; line-height: 1.3; letter-spacing: .06em; }
+  .stage { padding: 9px; border-radius: 12px; }
+  .stage .k { gap: 4px; align-items: flex-start; white-space: normal; font-size: 8.5px; line-height: 1.3; letter-spacing: .02em; }
   .stage .k .led { margin-top: 2px; }
   .stage .zahl { flex-direction: column; align-items: flex-start; gap: 0; }
   .stage .n { font-size: 18px; }
