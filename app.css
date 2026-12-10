@@ -364,6 +364,64 @@ button.chip:hover { border-color: var(--rand-stark); }
 .fehlt-liste { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .datei-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 11px 14px; border-radius: 12px; font-size: 13px; background: var(--mulde); border: 1px solid var(--linie-2); }
 .datei-zeile b { flex: 1; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+
+/* Punktfenster (Martin 10.12.2026): 1 Satz, was das ist, dann groß der Stand mit genau 1 Handlung. Sätze vom Server tragen
+   Zeilenumbrüche, jeder Satz steht in einer eigenen Zeile. */
+.d-kopf p.was, .stand > p, .leer-karte > p, .schritt p, .nw-liste p, .verlangt li, .frist-zeile { white-space: pre-line; }
+.stand { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; padding: 18px 20px; border-radius: 16px; background: var(--mulde); border: 1px solid var(--linie-2); border-left: 4px solid var(--text-3); }
+.stand.fertig { border-left-color: var(--gruen); }
+.stand.ihr { border-left-color: var(--gelb); }
+.stand.claude { border-left-color: var(--neon); }
+.stand.entwurf { border-left-color: var(--entwurf); }
+.stand-titel { font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.stand.fertig .stand-titel { color: var(--gruen); }
+.stand.ihr .stand-titel, .leer-karte .stand-titel { color: var(--gelb); }
+.stand.claude .stand-titel { color: var(--neon); }
+.stand > p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+.stand-aktion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
+.stand-aktion > form, .stand-aktion > .fehlt-felder { flex: 1 1 100%; }
+.fehlt-felder .feld { margin-bottom: 8px; }
+.fehlt-felder .hinweis { margin: 0; }
+.textlink.wieder { margin-top: 18px; }
+.zitate { margin-top: 26px; }
+.zitate .verlangt { margin-top: 10px; }
+.zitate .verlangt li { display: block; border-left-color: var(--text-3); }
+.frist-zeile { margin: 14px 0 0; padding: 11px 14px; border-radius: 12px; font-size: 13px; line-height: 1.55; border: 1px solid var(--linie-2); }
+.preis-form { display: flex; flex-direction: column; gap: 8px; }
+.preis-zeile { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--linie-2); background: rgba(3,8,6,.35); }
+.preis-zeile label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.preis-zeile b { font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.preis-zeile small { font-size: 11.5px; color: var(--text-3); }
+.preis-form input { width: 100%; min-width: 0; padding: 10px 12px; border-radius: 10px; outline: 0; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; border: 1px solid var(--linie-2); background: rgba(3,8,6,.6); transition: border-color .2s, box-shadow .2s; }
+.preis-form input:focus { border-color: var(--rand-stark); box-shadow: 0 0 0 3px var(--gruen-weich); }
+.preis-tage { display: grid; grid-template-columns: auto 80px auto auto 130px; align-items: center; gap: 8px 10px; padding: 4px 2px; font-size: 12.5px; color: var(--text-2); }
+.preis-form .btn { align-self: flex-start; margin-top: 6px; }
+.schritte { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.schritte > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--mulde); border: 1px solid var(--linie-2); }
+.schritte .nr { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; font-size: 12.5px; font-weight: 700; color: #02130a; background: var(--gruen); }
+.schritt { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.schritt b { font-size: 13.5px; font-weight: 600; line-height: 1.5; padding-top: 3px; }
+.schritt p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.schritt .ablage { align-self: stretch; min-height: 96px; }
+.dateiliste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; align-self: stretch; }
+.dateiliste li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.dateiliste li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dateiliste li small { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.dateiliste .ikon { flex: none; font-size: 13px; color: var(--gruen); }
+.nw-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.nw-liste > li { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-radius: 12px; background: var(--mulde); border: 1px solid var(--linie-2); border-left: 3px solid var(--text-3); }
+.nw-liste > li.fertig { border-left-color: var(--gruen); }
+.nw-liste > li.ihr { border-left-color: var(--gelb); }
+.nw-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.nw-kopf b { font-size: 13.5px; font-weight: 600; }
+.nw-liste p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.nw-aktion { display: flex; flex-wrap: wrap; gap: 8px; }
+.leer-karte { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: 16px; border: 1px solid rgba(242,201,76,.38); background: var(--gelb-weich); }
+.leer-karte .stand-titel { font-size: 17px; }
+.leer-karte > p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.leer-karte .hinweis { margin: 0; }
+.leer-karte .schritte > li { background: var(--mulde); }
+.ref.entwurf { border-color: rgba(242,201,76,.38); }
 .punkte { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .punkte li { display: flex; align-items: center; gap: 10px; padding: 2px 6px 2px 12px; border-radius: 12px; border: 1px solid transparent; transition: background .2s, border-color .2s; }
 .punkte li:hover { background: rgba(61,240,143,.06); border-color: var(--rand); }
@@ -583,6 +641,12 @@ body.mitarbeiter .geld { visibility: hidden; }
   .nachweis { grid-template-columns: 1fr auto; }
   .nachweis input[type=date] { grid-column: 1 / -1; }
   .toast { max-width: calc(100vw - 24px); bottom: 16px; }
+  .stand { padding: 16px; }
+  .stand-titel { font-size: 19px; }
+  .preis-zeile { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .preis-tage { grid-template-columns: auto minmax(0, 1fr); }
+  .preis-tage > span { display: none; }
+  .schritte > li { padding: 12px; gap: 10px; }
 }
 
 /* Ganz am Ende, damit hidden jede Anzeigeregel darüber schlägt */

@@ -69,6 +69,7 @@ const IKON = {
   hoch: "M12 16V4M7 9l5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16",
   mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zM18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3",
   pfeil: "M7 17 17 7M9 7h8v8",
+  weiter: "M5 12h14M13 6l6 6-6 6",
   team: "M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM22 20v-1.5a4 4 0 0 0-3-3.9M15.5 4.1a3.5 3.5 0 0 1 0 6.8",
   tuer: "M9 20H5.5A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4H9M15.5 16.5 20 12l-4.5-4.5M20 12H9",
 };
@@ -77,7 +78,7 @@ const ikon = (name) => svg("svg", { class: "ikon", viewBox: "0 0 24 24", "aria-h
 /* Regel: Nach einem Punkt beginnt der nächste Satz in einer neuen Zeile. Abkürzungen wie „z. B.“ oder „ca.“ trennen nicht. */
 const SATZ = /(?<=\.)(?<!\b(?:z|B|d|h|u|a|ggf|bzw|inkl|Nr|St|Dr|Abs|ca|vgl|Mio|Tsd|Std)\.)\s+(?=[A-ZÄÖÜ„"0-9])/;
 function zeilen(wurzel) {
-  for (const el of wurzel.querySelectorAll(".lead, .hinweis, .d-kopf p, .verlangt li, .akte-hinweis, .akte-leer, .ablage small")) {
+  for (const el of wurzel.querySelectorAll(".lead, .hinweis, .d-kopf p, .verlangt li, .akte-hinweis, .akte-leer, .ablage small, .stand > p, .leer-karte > p, .schritt p, .nw-liste p, .frist-zeile")) {
     const gang = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const treffer = [];
     while (gang.nextNode()) if (SATZ.test(gang.currentNode.data)) treffer.push(gang.currentNode);
@@ -184,6 +185,8 @@ async function team() {
       h("button", { class: "btn zweit", type: "button", onclick: async () => { const r = await api("/api/v1/schluessel", {}); info.replaceChildren("Schlüssel, wird nur jetzt angezeigt: ", h("code", {}, r.schluessel)); } }, "Schlüssel erzeugen")) : null));
 }
 async function konto() {
+  // Der Mac Server läuft nur unter 127.0.0.1 und kennt keine Konten: dort nicht erst fragen (sonst 1 Fehler 404 in der Konsole)
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) { S.ich = { rolle: "admin" }; return true; }
   const r = await fetch("/api/v1/ich");
   if (r.status === 404) { S.ich = { rolle: "admin" }; return true; } // lokaler Mac Server ohne Konten
   S.netz = true;
@@ -468,9 +471,47 @@ const SPUR_IKON = { entwurf: "haken", claude: "funke", ihr: "person", fertig: "h
 const spur = (p) => p.erledigt ? "fertig" : p.status === "entwurf" ? "entwurf" : p.baubar ? "claude" : "ihr";
 const zaehlen = (punkte) => punkte.reduce((z, p) => (z[spur(p)]++, z), { entwurf: 0, claude: 0, ihr: 0, fertig: 0 });
 const laeuft = (k) => !!(k.claude && k.claude.laeuft);
-// Namen aus Dateinamen lesbar machen, ohne Unterstriche und Bindestriche
-const anzeigeName = (n) => String(n).replace(/[_-]+/g, " ").replace(/\s{2,}/g, " ").trim();
+// Namen aus Dateinamen lesbar machen (Martin 10.12.2026): Formulare der Vergabehandbücher heißen wie ihr Inhalt statt
+// „VVB 124_LD ... 07-2019 - Fassung 2022“, dazu Umlaute statt ae und keine Unterstriche oder Bindestriche
+const FORMULAR = { "124": "Eigenerklärung zur Eignung", "234": "Erklärung Bietergemeinschaft", "235": "Leistungen anderer Unternehmen",
+  "244": "Datenverarbeitung", "248": "Erklärung zu Holzprodukten", "631": "Aufforderung zur Angebotsabgabe", "632": "Bewerbungsbedingungen",
+  "633": "Angebotsschreiben", "634": "Besondere Vertragsbedingungen", "635": "Zusätzliche Vertragsbedingungen",
+  "5.3": "Vereinbarung Mindestanforderungen Brandenburg" };
+const anzeigeName = (n) => {
+  const s = String(n).replace(/\.(pdf|docx?|xlsx?|rtf|odt|ods)$/i, ""), nr = s.match(/^(?:VVB|VHB)?\s*(\d{3}|5\.3)(?=[\s_-]|$)/i);
+  if (nr && FORMULAR[nr[1]]) return FORMULAR[nr[1]];
+  return s.replace(/([a-z])aerung/g, "$1ärung").replace(/([Zz])usaetz/g, "$1usätz").replace(/\bfuer\b/g, "für")
+    .replace(/Anforderungensverzeichnis/g, "Anforderungsverzeichnis")
+    .replace(/\b(?:Version \d+|Fassung \d{4}|VVB|VHB|LD|\d{2}-\d{4})\b/g, " ")
+    .replace(/[_-]+/g, " ").replace(/\s+,/g, ",").replace(/,(?=[A-Za-zÄÖÜäöü])/g, ", ").replace(/\s{2,}/g, " ").trim();
+};
 const kurzTitel = (k) => k.ordner.replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
+// Frist der Bewerbung: aus dem Auftrag, sonst aus den Vergabeunterlagen (etwa nach einer Verlängerung durch die Vergabestelle)
+function fristVon(k, a) {
+  const f = (a && a.frist) || (k && k.frist_unterlagen) || "";
+  if (!f || (a && a.frist)) return a || { frist: f };
+  const tage = Math.round((new Date(f.slice(0, 10) + "T12:00") - new Date(new Date().toISOString().slice(0, 10) + "T12:00")) / 864e5);
+  return Object.assign({}, a, { frist: f, frist_tage: tage });
+}
+
+// 1 Satz je Punkt: was ist das überhaupt? (Martin 10.12.2026: „Ich habe keine Ahnung, was das sein soll“)
+const WAS = [
+  [/^Preis eintragen$/, "Euer Preis für diesen Auftrag.\nDas CRM rechnet daraus Summe, Umsatzsteuer und brutto und setzt alles in die Formulare."],
+  [/^Unterschreiben$/, "Ort, Datum und Name der Person, die für die Firma unterschreibt.\nIn Textform ersetzt der Name die Unterschrift."],
+  [/^Angebot einreichen$/, "Das Hochladen und Absenden auf der Vergabeplattform.\nDas macht immer ein Mensch."],
+  [/^Nachweise$/, "Bescheinigungen von Ämtern und Versicherungen, mit denen die Vergabestelle eure Angaben prüft."],
+  [/^Referenzen auswählen$/, "Frühere Aufträge, die zeigen, dass ihr so etwas schon umgesetzt habt."],
+  [/^Konzept schreiben$/, "Euer inhaltliches Angebot: wie ihr den Auftrag umsetzt."],
+  [/^Vergabeunterlagen holen$/, "Die Unterlagen der Vergabestelle mit allen Formularen.\nOhne sie kann das CRM nichts ausfüllen."],
+  [/eigenerkl\w*[ _]zur[ _]eignung|^(vvb |vhb )?124(?!\d)/i, "Eure Erklärung, dass die Firma geeignet ist: eingetragen, zahlt Steuern und Beiträge, keine Ausschlussgründe."],
+  [/angebotsschreiben|^(vvb |vhb )?633(?!\d)/i, "Das Deckblatt eures Angebots mit Firma, Angebotssumme und Unterschrift."],
+  [/preisblatt/i, "Die Preistabelle der Vergabestelle.\nHier stehen eure Einzelpreise."],
+  [/tariftreue|mindestentlohnung|mindestanforderung|^5\.3(?!\d)/i, "Eure Zusage, Beschäftigten mindestens den vorgeschriebenen Lohn zu zahlen."],
+  [/leistungsbeschreibung/i, "Was genau geliefert werden soll.\nDarin steht auch die Preistabelle für euren Preis."],
+  [/anforderung\w*verzeichnis|anforderungskatalog/i, "Die Liste aller Anforderungen an eure Lösung.\nJe Zeile kreuzt ihr an, ob sie zutrifft."],
+];
+const wasIst = (p) => (WAS.find(([re]) => re.test(p.punkt)) || [])[1]
+  || (p.art === "datei" ? "Ein Formular aus den Vergabeunterlagen." : p.auto ? "" : "Ein eigener Punkt dieser Bewerbung.");
 
 // Fortschritt einer Bewerbung: Balken und 3 Zahlen, die nur für diese Bewerbung gelten, nie als Summe über alle (Martin 10.12.2026)
 function fortschritt(k, z) {
@@ -492,7 +533,7 @@ const claudeStatus = (k) => h("div", { class: "claude-laeuft" }, h("span", { cla
 // Bewerbungen mit offener Arbeit zuerst, dann nach Frist, abgelaufene Fristen ans Ende
 function aktenReihe() {
   const heute = new Date().toISOString().slice(0, 10);
-  const frist = (k) => { const f = (auftragVon(k.id) || {}).frist || ""; return !f ? "9999" : f.slice(0, 10) < heute ? "9998" + f : f; };
+  const frist = (k) => { const f = fristVon(k, auftragVon(k.id)).frist || ""; return !f ? "9999" : f.slice(0, 10) < heute ? "9998" + f : f; };
   const arbeit = (k) => !k.geladen || k.offen > 0;
   return [...S.akten].sort((x, y) => (arbeit(y) - arbeit(x)) || frist(x).localeCompare(frist(y)));
 }
@@ -550,27 +591,58 @@ function akteKarte(k) {
   return h("article", { class: "akte", "aria-label": kurzTitel(k) },
     h("button", { class: "akte-kopf", type: "button", title: "Alle Punkte, Ordner und Notizen", onclick: () => akteFenster(k.id) },
       h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", {}, [a && a.auftraggeber, k.vergabenummer].filter(Boolean).join(" · ") || k.ordner)),
-      a ? fristZelle(a) : null),
+      a || k.frist_unterlagen ? fristZelle(fristVon(k, a)) : null),
     k.punkte.length ? fortschritt(k, z) : null,
     lauf ? claudeStatus(k) : null,
-    block("entwurf"),
-    block("claude", z.claude && !lauf ? h("div", { class: "spur-knopf nur-admin nur-lokal" },
-      h("button", { class: "btn klein", type: "button", onclick: () => claudeBauen(k.id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude),
-      h("small", {}, "Die Entwürfe landen im Ordner, ihr prüft sie hier.")) : null),
-    block("ihr"),
-    block("fertig"),
-    k.geladen ? null : unterlagenFehlen(k),
+    // Leere Bewerbung: statt 1 Punkt mit Ablagefeld gleich erklären, warum die Unterlagen fehlen und wie ihr sie holt
+    k.geladen ? [block("entwurf"),
+      block("claude", z.claude && !lauf ? h("div", { class: "spur-knopf nur-admin nur-lokal" },
+        h("button", { class: "btn klein", type: "button", onclick: () => claudeBauen(k.id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude),
+        h("small", {}, "Die Entwürfe landen im Ordner, ihr prüft sie hier.")) : null),
+      block("ihr"),
+      block("fertig")] : unterlagenFehlen(k),
     h("div", { class: "akte-fuss" },
       h("button", { class: "btn zweit klein", type: "button", onclick: () => akteFenster(k.id) }, "Alle Punkte und Notizen"),
       h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner"),
       k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null));
 }
 
-// Gesperrte Plattformen wie evergabe: Unterlagen selbst herunterladen und hineinziehen, dann füllt das CRM aus
-const unterlagenFehlen = (k) => h("div", { class: "spur" },
-  h("p", { class: "akte-hinweis" }, "Die Vergabeunterlagen fehlen noch. " + (S.netz ? "Martin lädt sie auf seinem Mac hoch."
-    : "Lade sie auf der Vergabeplattform herunter und zieh sie hier hinein. Dann füllt das CRM alle Formulare aus.")),
-  ablage("Vergabeunterlagen hier hineinziehen", "Mehrere Dateien auf einmal, je bis 25 MB.", true, (name, inhalt) => anheften(k.id, "", name, inhalt)));
+/* Leere Bewerbung (Martin 10.12.2026): sagen, warum die Unterlagen fehlen, den Weg in 3 Schritten zeigen und was schon
+   bereitliegt. 0 Punkte darf nie wie fertig aussehen. Gesperrte Plattformen wie evergabe ruft das CRM nie selbst ab. */
+function unterlagenFehlen(k) {
+  const p = k.punkte.find((x) => x.punkt === "Vergabeunterlagen holen");
+  const d = (p && p.details) || [];
+  const grund = d.find((x) => !x.schritt && /Anmeldung|nicht frei/.test(x.text));
+  const schritte = d.filter((x) => x.schritt);
+  return h("div", { class: "leer-karte" },
+    h("b", { class: "stand-titel" }, "Die Vergabeunterlagen fehlen noch"),
+    h("p", {}, grund ? grund.text : S.netz ? "Martin lädt sie auf seinem Mac hoch.\nDann füllt das CRM alle Formulare aus."
+      : "Ohne die Unterlagen kann das CRM nichts ausfüllen."),
+    schritte.length ? schrittListe(k, schritte) : k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank",
+      rel: "noopener noreferrer" }, hostVon(k.unterlagen_link) + " öffnen", ikon("pfeil")) : null,
+    d.filter((x) => x !== grund && !x.schritt).map((x) => h("p", { class: "hinweis" }, x.text)));
+}
+
+// Schritte mit Nummer: Link zur Plattform, Dateiliste mit Ordner, im Schritt „ablegen“ gleich die Ablage
+const hostVon = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "Plattform"; } };
+const ENDUNG = { pdf: "PDF", docx: "Word", doc: "Word", rtf: "Word", xlsx: "Excel", xls: "Excel" };
+const dateiListe = (namen) => h("ul", { class: "dateiliste" }, namen.map((n) => {
+  const e = ((n.match(/\.([a-z]{2,4})$/i) || [])[1] || "").toLowerCase();
+  return h("li", {}, ikon("clip"), h("span", {}, anzeigeName(n)), e ? h("small", {}, ENDUNG[e] || e.toUpperCase()) : null);
+}));
+function schrittListe(k, schritte) {
+  return h("ol", { class: "schritte" }, schritte.map((d) => {
+    const [kopf, ...mehr] = d.text.replace(/^Schritt \d+: /, "").split("\n");
+    const dateien = d.dateien || [];
+    return h("li", {}, h("span", { class: "nr", "aria-hidden": "true" }, d.schritt),
+      h("div", { class: "schritt" }, h("b", {}, kopf), mehr.length ? h("p", {}, mehr.join("\n")) : null,
+        d.link ? h("a", { class: "btn zweit klein", href: d.link, target: "_blank", rel: "noopener noreferrer" }, hostVon(d.link) + " öffnen", ikon("pfeil")) : null,
+        dateien.length ? dateiListe(dateien) : null,
+        dateien.length ? h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id, "02 ZU BEARBEITEN") }, ikon("ordner"), "Ordner öffnen") : null,
+        /\bablegen\b/.test(kopf) && !k.geladen ? ablage("Vergabeunterlagen hier hineinziehen", "ZIP oder einzelne Dateien, je bis 25 MB.", true,
+          (name, inhalt) => anheften(k.id, "", name, inhalt)) : null));
+  }));
+}
 
 /* Ablage für Dokumente: hineinziehen oder klicken. Nur auf Martins Mac, weil dabei Dateien entstehen. */
 const ENDUNGEN = ".pdf,.docx,.doc,.xlsx,.xls,.rtf,.odt,.ods,.txt,.png,.jpg,.jpeg,.zip";
@@ -660,55 +732,218 @@ function akteFenster(id) {
   if (!k) return schliessen();
   const a = auftragVon(id);
   const z = zaehlen(k.punkte);
+  const f = fristVon(k, a).frist;
   oeffnen(h("div", {},
     h("div", { class: "d-kopf" },
       h("div", { class: "chips" }, h("span", { class: "chip an" }, ikon("ordner"), "Bewerbung"), a ? h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)) : null),
       h("h2", {}, a ? a.titel : kurzTitel(k)),
-      h("p", {}, [a && a.auftraggeber, a && a.frist ? "Abgabe bis " + datum(a.frist) : null].filter(Boolean).join(" · ") || k.ordner)),
+      h("p", {}, [a && a.auftraggeber, f ? "Abgabe bis " + datum(f) + (f.length >= 16 ? " um " + f.slice(11, 16) + " Uhr" : "") : null].filter(Boolean).join(" · ") || k.ordner)),
     k.punkte.length ? h("div", { class: "d-sek balken-box" }, fortschritt(k, z)) : null,
     laeuft(k) ? claudeStatus(k) : null,
     z.claude && !laeuft(k) ? h("div", { class: "d-aktionen nur-admin nur-lokal" }, h("button", { class: "btn", type: "button", onclick: () => claudeBauen(id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude)) : null,
-    k.geladen ? null : h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Vergabeunterlagen fehlen"), unterlagenFehlen(k)),
+    k.geladen ? null : h("div", { class: "d-sek" }, unterlagenFehlen(k)),
     akteInhalt(k, a)), { art: "akte", id });
 }
 
-/* Seitenfenster eines Punkts: was verlangt ist, was in den Firmendaten fehlt, die Datei, Anheften und Claude */
+/* Seitenfenster eines Punkts (Martin 10.12.2026): oben 1 Satz, was das ist, darunter groß der Stand mit genau 1 Handlung.
+   Fehlende Angaben gibt man direkt hier ein. Zitate aus den Vergabeunterlagen stehen nur eingeklappt darunter. */
+const STAND_TITEL = { fertig: "Fertig", ihr: "Braucht euch", claude: "Claude kann das bauen", entwurf: "Entwurf zum Prüfen" };
+const geldGenau = (n) => n == null ? "" : Number(n).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const standKarte = (s, titel, text, ...aktion) => h("section", { class: "stand " + s },
+  h("b", { class: "stand-titel" }, titel), text ? h("p", {}, text) : null,
+  aktion.flat().some(Boolean) ? h("div", { class: "stand-aktion" }, aktion) : null);
+const dateienSek = (d, titel) => {
+  const namen = d.flatMap((x) => x.dateien || []);
+  return namen.length ? h("div", { class: "d-sek" }, h("h4", {}, titel), dateiListe(namen)) : null;
+};
+
 function punktFenster(id, name) {
   const k = akteVon(id);
   const p = k && k.punkte.find((x) => x.punkt === name);
   if (!p) return k ? akteFenster(id) : schliessen();
-  const s = spur(p), lauf = laeuft(k);
-  const fehlt = (p.fehlt || "").split("; ").filter(Boolean);
-  const details = p.details || [];
+  const s = spur(p), d = p.details || [];
   const haken = (wert) => akteAktion("/api/v1/akte/punkt", { id, punkt: p.punkt, erledigt: wert });
-  const bereich = p.bereich || (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT");
-  const eigen = p.art === "aufgabe" && !p.auto;
-  oeffnen(h("div", {},
+  const teil = { "Preis eintragen": preisTeil, "Unterschreiben": unterschriftTeil, "Angebot einreichen": einreichenTeil,
+    "Nachweise": nachweisTeil, "Vergabeunterlagen holen": holenTeil }[p.punkt] || allgemeinTeil;
+  // Zitate: Sätze aus den Vergabeunterlagen, dazu die Stellen, an denen die Nachweise verlangt sind
+  const zitate = d.filter((x) => x.quelle).concat(d.filter((x) => x.beleg).map((x) => ({ text: x.beleg, quelle: x.beleg_quelle })))
+    .filter((x, i, alle) => alle.findIndex((y) => y.text === x.text) === i);
+  oeffnen(h("div", { class: "punkt-fenster" },
     h("button", { class: "zurueck", type: "button", onclick: () => akteFenster(id) }, "‹", h("span", {}, kurzTitel(k))),
     h("div", { class: "d-kopf" },
       h("div", { class: "chips" }, h("span", { class: "chip " + s }, ikon(SPUR_IKON[s]), SPUR[s]), h("span", { class: "chip" }, p.art === "datei" ? "Formular" : "Aufgabe")),
       h("h2", {}, anzeigeName(p.punkt)),
-      p.hinweis ? h("p", {}, p.hinweis) : null),
-    h("div", { class: "d-aktionen" },
-      s === "claude" && !lauf ? h("button", { class: "btn nur-admin nur-lokal", type: "button", onclick: () => claudeBauen(id, p.punkt) }, ikon("funke"), "Claude baut das") : null,
-      s === "entwurf" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt") : null,
-      s === "ihr" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Erledigt") : null,
-      s === "claude" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(true) }, "Selbst erledigt") : null,
-      s === "fertig" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(false) }, "Wieder öffnen") : null),
-    lauf ? claudeStatus(k) : null,
-    h("div", { class: "d-sek" }, h("h4", {}, "Das ist verlangt"),
-      details.length ? h("ul", { class: "verlangt" }, details.map((d) => h("li", { class: /^Ausweg/.test(d.text) ? "ausweg" : "" }, d.text, d.quelle ? h("small", {}, "Aus " + d.quelle) : null)))
-        : h("p", { class: "hinweis" }, eigen ? "Eigener Punkt, kein Formular aus den Vergabeunterlagen."
-          : S.netz ? "Die genauen Angaben aus den Unterlagen stehen im Dashboard auf Martins Mac." : "In den Unterlagen steht dazu nichts Genaues. Die Vergabeunterlagen liegen im Ordner.")),
-    fehlt.length ? h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Fehlt in den Firmendaten"),
-      h("div", { class: "fehlt-liste" }, fehlt.map((f) => h("span", { class: "chip ihr" }, f))),
-      h("button", { class: "btn zweit klein nur-admin nur-lokal", type: "button", onclick: () => firmaFenster() }, "Firmendaten ergänzen")) : null,
-    p.datei ? h("div", { class: "d-sek" }, h("h4", {}, "Datei"), h("div", { class: "datei-zeile" }, ikon("clip"), h("b", {}, p.datei.split("/").pop()),
-      h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(id, bereich) }, ikon("ordner"), "Im Ordner zeigen"))) : null,
-    s === "fertig" ? null : h("div", { class: "d-sek" }, h("h4", {}, "Dokument anheften"),
-      S.netz ? h("p", { class: "hinweis" }, "Anheften geht im Dashboard auf Martins Mac, weil dabei eine Datei entsteht.") : null,
-      ablage("Fertiges Dokument hier hineinziehen oder klicken", "PDF, Word oder Excel bis 25 MB. Es landet in " + (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT") + " und der Punkt ist erledigt.", false, (n, inhalt) => anheften(id, p.punkt, n, inhalt)))),
+      wasIst(p) ? h("p", { class: "was" }, wasIst(p)) : null),
+    teil(k, p, s, d, haken),
+    laeuft(k) ? claudeStatus(k) : null,
+    zitate.length ? h("details", { class: "unterlagen zitate" }, h("summary", {}, "Was die Vergabeunterlagen dazu sagen · " + zitate.length),
+      h("ul", { class: "verlangt" }, zitate.map((x) => h("li", {}, x.text, h("small", {}, "Aus " + anzeigeName(x.quelle)))))) : null,
+    S.netz && !d.length ? h("p", { class: "hinweis" }, "Die genauen Angaben und Dateien stehen im Dashboard auf Martins Mac.") : null),
     { art: "punkt", id, punkt: p.punkt });
+}
+
+// Formulare, Konzept, Referenzen und eigene Punkte: Stand, 1 Handlung, was das CRM gemacht hat, Datei und eigene Fassung
+function allgemeinTeil(k, p, s, d, haken) {
+  const fehlt = (p.fehlt || "").split("; ").filter(Boolean);
+  const angaben = d.filter((x) => !x.quelle && !x.art && !x.schritt);
+  const bereich = p.bereich || (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT");
+  const zeigen = p.datei ? h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(k.id, bereich) }, ikon("ordner"), "Im Ordner zeigen") : null;
+  const aktion = s === "claude" ? (laeuft(k) ? null : h("button", { class: "btn nur-admin nur-lokal", type: "button", onclick: () => claudeBauen(k.id, p.punkt) }, ikon("funke"), "Claude baut das"))
+    : s === "entwurf" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt")
+    : p.punkt === "Referenzen auswählen" ? h("button", { class: "btn" + (s === "fertig" ? " zweit" : "") + " nur-lokal", type: "button", onclick: () => firmaFenster("fs-referenzen") }, "Referenzen ansehen")
+    : s === "ihr" && fehlt.length && p.art === "datei" && !S.netz ? fehltFelder(fehlt)
+    : s === "ihr" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Erledigt")
+    : zeigen;
+  return [standKarte(s, STAND_TITEL[s], p.hinweis, aktion),
+    angaben.length ? h("div", { class: "d-sek" }, h("h4", {}, s === "fertig" ? "Was das CRM gemacht hat" : "Gut zu wissen"),
+      h("ul", { class: "verlangt" }, angaben.map((x) => h("li", { class: /^(Ausweg|Es fehlen)/.test(x.text) ? "ausweg" : "" }, x.text)))) : null,
+    p.datei && aktion !== zeigen ? h("div", { class: "d-sek nur-lokal" }, h("h4", {}, "Datei"),
+      h("div", { class: "datei-zeile" }, ikon("clip"), h("b", {}, anzeigeName(p.datei)), zeigen)) : null,
+    s !== "fertig" && !S.netz ? h("details", { class: "unterlagen" }, h("summary", {}, "Eigene fertige Fassung ablegen"),
+      ablage("Fertiges Dokument hier hineinziehen oder klicken", "PDF, Word oder Excel bis 25 MB.\nEs landet in " + (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT")
+        + " und der Punkt ist erledigt.", false, (n, inhalt) => anheften(k.id, p.punkt, n, inhalt))) : null,
+    s === "fertig" ? h("button", { class: "textlink wieder", type: "button", onclick: () => haken(false) }, "Wieder öffnen") : null];
+}
+
+// Fehlende Firmenangaben direkt im Punkt eingeben: dieselben Felder wie unter Firma, danach füllt das CRM alles neu aus
+function fehltFelder(fehlt) {
+  const box = h("div", { class: "fehlt-felder" }, h("p", { class: "hinweis" }, "Lädt die Felder …"));
+  api("/api/v1/firma").then((st) => {
+    const felder = fehlt.map((n) => st.felder.find((f) => f.name === n)).filter(Boolean);
+    const rest = fehlt.filter((n) => !st.felder.some((f) => f.name === n));
+    box.replaceChildren(...felder.map((f) => firmaFeld(f, st.werte[f.schluessel])),
+      rest.length ? h("div", { class: "fehlt-liste" }, rest.map((n) => h("span", { class: "chip ihr" }, n))) : null,
+      felder.length ? h("p", { class: "hinweis" }, "Gespeichert wird sofort.\nDanach füllt das CRM alle Bewerbungen neu aus.")
+        : h("button", { class: "btn", type: "button", onclick: () => firmaFenster() }, "Firmendaten ergänzen"));
+  }).catch(() => box.replaceChildren(h("button", { class: "btn", type: "button", onclick: () => firmaFenster() }, "Firmendaten ergänzen")));
+  return box;
+}
+
+// Preis: je Preisstelle 1 Eingabe, bei 1 Stelle auch Tage mal Tagessatz. Das CRM rechnet netto, Umsatzsteuer und brutto.
+// Preise gibt es nur auf Martins Mac, nie im Netz und nie für Claude (Martin 19.11.2026).
+function preisTeil(k, p, s, d) {
+  const pr = k.preis;
+  if (!pr) return [standKarte(s, s === "fertig" ? "Preis eingetragen" : "Preis offen",
+    S.netz ? "Preise trägt Martin auf seinem Mac ein.\nSie gehen nie ins Netz." : p.hinweis)];
+  const zahlText = (n) => n == null || n === "" ? "" : Number(n).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const zahl = (t) => { const x = parseFloat(String(t).replace(/\./g, "").replace(",", ".")); return isFinite(x) ? x : null; };
+  const eingabe = (id, wert, lang) => { const el = h("input", { id, inputmode: "decimal", maxlength: lang, placeholder: "0,00", autocomplete: "off" }); el.value = wert; return el; };
+  const felder = pr.stellen.map((st, i) => ({ st, el: eingabe("preis-" + i, zahlText(st.wert), "16") }));
+  const tage = eingabe("preis-tage", pr.tage == null ? "" : String(pr.tage).replace(".", ","), "8");
+  const satz = eingabe("preis-satz", zahlText(pr.tagessatz), "12");
+  tage.placeholder = "0";
+  const rechnen = () => {
+    const a = zahl(tage.value), b = zahl(satz.value);
+    if (a != null && b != null && felder.length === 1) felder[0].el.value = zahlText(Math.round(a * b * 100) / 100);
+  };
+  tage.addEventListener("input", rechnen);
+  satz.addEventListener("input", rechnen);
+  const form = h("form", { class: "preis-form", onsubmit: async (e) => {
+      e.preventDefault();
+      const r = await akteAktion("/api/v1/akte/preis", { id: k.id, werte: Object.fromEntries(felder.map(({ st, el }) => [st.stelle, el.value.trim()])),
+        tage: tage.value.trim(), tagessatz: satz.value.trim() });
+      if (r) toast(r.akte && r.akte.preis && r.akte.preis.summe ? "Preis gespeichert. Die Summen stehen jetzt in allen Formularen." : "Gespeichert. Es fehlen noch Preise.");
+    } },
+    felder.map(({ st, el }) => h("div", { class: "preis-zeile" },
+      h("label", { for: el.id }, h("b", {}, [st.pos, String(st.text || "").replace(/\s+[–-]\s+/g, ", ")].filter(Boolean).join(" ")),
+        h("small", {}, st.menge ? "Menge " + st.menge + (st.einheit ? " " + st.einheit : "") + ", Einzelpreis netto in Euro" : "Preis netto in Euro")),
+      el)),
+    felder.length === 1 ? h("div", { class: "preis-tage" }, h("label", { for: "preis-tage" }, "Tage"), tage, h("span", { "aria-hidden": "true" }, "×"),
+      h("label", { for: "preis-satz" }, "Tagessatz in Euro"), satz) : null,
+    h("button", { class: "btn", type: "submit" }, ikon("haken"), "Preis speichern"));
+  const sm = pr.summe;
+  return [standKarte(s, sm ? geldGenau(sm.netto) + " netto" : "Preis offen",
+      sm ? "Dazu 19 % Umsatzsteuer: " + geldGenau(sm.ust) + "\nBrutto: " + geldGenau(sm.brutto) + "\nSo steht es in allen Formularen."
+        : (felder.length === 1 ? "1 Preis eintragen." : felder.length + " Einzelpreise eintragen.") + "\nDas CRM rechnet Summe, 19 % Umsatzsteuer und brutto.",
+      form),
+    dateienSek(d, "In diese Formulare kommt der Preis")];
+}
+
+// Unterschrift in Textform: 1 Klick am Mac setzt Ort, Datum und Name überall, nie Claude und nie das Netz
+function unterschriftTeil(k, p, s, d) {
+  const u = k.unterschrift;
+  if (!u) return [standKarte(s, s === "fertig" ? "Unterschrieben" : "Noch nicht unterschrieben", S.netz ? "Unterschreiben geht nur auf Martins Mac." : p.hinweis)];
+  const preisFehlt = /Preis/.test(p.fehlt || "");
+  const klick = async (setzen) => {
+    if (await akteAktion("/api/v1/akte/unterschrift", { id: k.id, setzen })) toast(setzen ? "Unterschrieben. Ort, Datum und Name stehen jetzt in den Formularen." : "Unterschrift zurückgenommen.");
+  };
+  const karte = u.datum
+    ? standKarte(s, "Unterschrieben am " + u.datum, "Von " + u.wer + (u.zeit ? " um " + u.zeit + " Uhr" : "") + " in Textform.\nÄndert sich der Preis, ist die Unterschrift wieder offen.",
+      h("button", { class: "btn zweit", type: "button", onclick: () => klick(false) }, "Unterschrift zurücknehmen"))
+    : standKarte(s, "Noch nicht unterschrieben",
+      (u.wer ? "Unterschreibt: " + u.wer + "." : "Unter Firma fehlt die Person, die für die Firma erklärt.") + "\n"
+        + (preisFehlt ? "Erst den Preis eintragen, dann unterschreiben." : "1 Klick, dann stehen Ort, Datum und Name in allen Formularen."),
+      preisFehlt ? h("button", { class: "btn", type: "button", onclick: () => punktFenster(k.id, "Preis eintragen") }, "Zuerst den Preis eintragen", ikon("weiter"))
+        : h("button", { class: "btn", type: "button", disabled: !u.wer, onclick: () => klick(true) }, ikon("haken"), "Unterschreiben"));
+  return [karte, dateienSek(d, "Diese Formulare tragen die Unterschrift"),
+    !u.datum && k.klaeren && k.klaeren.length ? h("div", { class: "d-sek" }, h("h4", { class: "ihr" }, "Vorher mit Léon klären"),
+      h("ul", { class: "verlangt klaeren" }, k.klaeren.map((x) => h("li", { class: "ausweg" }, x)))) : null];
+}
+
+// Einreichen macht immer ein Mensch: was noch fehlt, führt zum passenden Punkt, sonst die 3 Schritte mit Dateien
+function einreichenTeil(k, p, s, d, haken) {
+  const luecken = (p.fehlt || "").split("; ").filter(Boolean);
+  // Jede Lücke führt zu ihrem Punkt, offene Formulare zum ersten, das noch nicht fertig ist
+  const ZIEL = { Preis: "Preis eintragen", Unterschrift: "Unterschreiben", Nachweise: "Nachweise" };
+  const formular = k.punkte.find((q) => q.art === "datei" && spur(q) !== "fertig");
+  const ziel = (x) => ZIEL[x] || (/Formular/.test(x) && formular ? formular.punkt : "");
+  const weiter = luecken.find((x) => ziel(x) && k.punkte.some((q) => q.punkt === ziel(x)));
+  const und = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l[l.length - 1] : l.join("");
+  const frist = d.find((x) => /^Frist:/.test(x.text));
+  const schritte = d.filter((x) => x.schritt);
+  return [standKarte(s, s === "fertig" ? "Eingereicht" : luecken.length ? "Noch nicht bereit" : "Bereit zum Einreichen",
+      s === "fertig" ? "Das Angebot ist eingereicht." : luecken.length ? "Es fehlen noch " + und(luecken) + "."
+        : "Alles ist vorbereitet.\nJetzt auf der Plattform hochladen und absenden.",
+      s === "fertig" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(false) }, "Wieder öffnen")
+        : weiter ? h("button", { class: "btn", type: "button", onclick: () => punktFenster(k.id, ziel(weiter)) }, "Weiter: " + (ZIEL[weiter] || anzeigeName(ziel(weiter))), ikon("weiter"))
+        : h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Ist eingereicht")),
+    frist ? h("p", { class: "frist-zeile" }, frist.text) : null,
+    schritte.length ? h("div", { class: "d-sek" }, h("h4", {}, "So reicht ihr ein"), schrittListe(k, schritte)) : null];
+}
+
+// Nachweise: je Bescheinigung der Stand, der Weg zur Stelle und ein Antragstext zum Kopieren. Ausstellen kann sie nur die Stelle.
+const NW_SPUR = { beigelegt: "fertig", fehlt: "ihr" };
+const NW_TEXT = { beigelegt: "liegt bei", fehlt: "fehlt", "auf Verlangen": "erst auf Verlangen" };
+function nachweisTeil(k, p, s, d) {
+  const liste = d.filter((x) => x.art);
+  // Im Netz fehlen die Einzelheiten, dort zählt die Liste der fehlenden Nachweise
+  const fehlen = liste.length ? liste.filter((x) => x.stand === "fehlt").length : (p.fehlt || "").split("; ").filter(Boolean).length;
+  const kopieren = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("ohne Zwischenablage")))
+    .then(() => toast("Antrag kopiert. Jetzt in eine Mail oder in ELSTER einfügen.")).catch(() => toast("Kopieren ging nicht."));
+  return [standKarte(s, fehlen ? fehlen + (fehlen === 1 ? " Nachweis fehlt" : " Nachweise fehlen") : "Nichts offen", p.hinweis,
+      h("button", { class: "btn" + (fehlen ? "" : " zweit") + " nur-lokal", type: "button", onclick: () => firmaFenster("fs-nachweise") },
+        fehlen ? "Nachweis hochladen" : "Nachweise ansehen")),
+    liste.length ? h("div", { class: "d-sek" }, h("h4", {}, "Je Nachweis"), h("ul", { class: "nw-liste" }, liste.map((x) => {
+      const zusatz = (x.text.match(/gültig bis [\d.]+|ist abgelaufen|der alte ist abgelaufen/) || [])[0];
+      return h("li", { class: NW_SPUR[x.stand] || "" },
+        h("div", { class: "nw-kopf" }, h("b", {}, x.name || x.text.split(/ (?:liegt|wird|kommt) /)[0]),
+          h("span", { class: "chip " + (NW_SPUR[x.stand] || "") }, (NW_TEXT[x.stand] || x.stand) + (zusatz ? ", " + zusatz : ""))),
+        x.weg ? h("p", {}, x.weg) : null,
+        x.link || x.antrag ? h("div", { class: "nw-aktion" },
+          x.link ? h("a", { class: "btn zweit klein", href: x.link, target: "_blank", rel: "noopener noreferrer" }, hostVon(x.link), ikon("pfeil")) : null,
+          x.antrag ? h("button", { class: "btn zweit klein", type: "button", onclick: () => kopieren(x.antrag) }, "Antrag kopieren") : null) : null);
+    }))) : null];
+}
+
+// Vergabeunterlagen holen: warum sie fehlen, 1 Knopf zur Plattform, 3 Schritte, Ablage, bei freien Plattformen auch per Link
+function holenTeil(k, p, s, d) {
+  const grund = d.find((x) => !x.schritt && /Anmeldung|nicht frei/.test(x.text));
+  const schritte = d.filter((x) => x.schritt);
+  const start = (schritte.find((x) => x.link) || {}).link || k.unterlagen_link || "";
+  const rest = d.filter((x) => x !== grund && !x.schritt);
+  const feld = h("input", { id: "unterlagen-link", type: "url", maxlength: "600", placeholder: "https://", autocomplete: "off" });
+  const frei = start && !/(^|\.)evergabe\.de$/.test(hostVon(start));
+  return [standKarte(k.geladen ? s : "ihr", k.geladen ? STAND_TITEL[s] : "Die Unterlagen fehlen noch",
+      grund ? grund.text : S.netz ? "Martin lädt sie auf seinem Mac hoch.\nDann füllt das CRM alle Formulare aus." : p.hinweis,
+      start ? h("a", { class: "btn", href: start, target: "_blank", rel: "noopener noreferrer" }, hostVon(start) + " öffnen", ikon("pfeil")) : null),
+    schritte.length ? h("div", { class: "d-sek" }, h("h4", {}, "So holt ihr sie"), schrittListe(k, schritte.map((x) => Object.assign({}, x, { link: "" })))) : null,
+    rest.length ? h("div", { class: "d-sek" }, h("h4", {}, "Gut zu wissen"), h("ul", { class: "verlangt" }, rest.map((x) => h("li", {}, x.text)))) : null,
+    frei && !S.netz && !k.geladen ? h("form", { class: "d-sek link-form nur-lokal", onsubmit: async (e) => {
+        e.preventDefault();
+        if (feld.value.trim() && await akteAktion("/api/v1/akte/link", { id: k.id, link: feld.value.trim() })) toast("Unterlagen geladen. Das CRM füllt die Bewerbung aus.");
+      } },
+      h("h4", {}, "Oder per Link"), h("div", { class: "feld" }, h("label", { for: "unterlagen-link" }, "Link zu frei ladbaren Vergabeunterlagen"), feld),
+      h("button", { class: "btn zweit klein", type: "submit" }, "Unterlagen laden")) : null];
 }
 
 /* Alle Punkte einer Spur in 1 Bewerbung (id) oder über alle, zum Beispiel alles, was euch braucht */
@@ -763,6 +998,9 @@ async function firmaSpeichern(pfad, daten, was) {
     toast(was + " gespeichert. Alle Bewerbungen werden neu ausgefüllt.");
     if ($("firmaStand") && r.vollstaendig) $("firmaStand").textContent = standText(r.vollstaendig);
     if (r.vollstaendig) { S.firma = r.vollstaendig; firmaKarte(); }
+    // Das Neuausfüllen läuft im Hintergrund: danach die Bewerbungen mit dem neuen Stand zeigen
+    clearTimeout(firmaSpeichern.z);
+    firmaSpeichern.z = setTimeout(async () => { try { S.akten = await api("/api/v1/akten"); akten(); nachZeichnen(); } catch { /* nächster Abruf holt es */ } }, 6000);
     return r;
   } catch (e) { toast(e.message); return null; }
 }
@@ -846,16 +1084,22 @@ async function firmaFenster(ziel) {
       st.zugriff === false ? h("p", { class: "warn" }, "Der CRM Dienst darf OneDrive gerade nicht lesen. Nachweise erscheinen erst, wenn der Mac es erlaubt.") : null,
       h("div", { class: "chips" }, [["fs-0", "Erklärungen"], ["fs-1", "Stammdaten"], ["fs-referenzen", "Referenzen"], ["fs-nachweise", "Nachweise"]].map(([i, n]) =>
         h("button", { class: "chip", type: "button", onclick: () => $(i)?.scrollIntoView({ behavior: "smooth" }) }, n)))),
+    // Was nur Léon beantworten kann: steht oben, bis es erledigt ist
+    st.offen && st.offen.length ? h("section", { class: "d-sek" }, h("h4", { class: "ihr" }, "Mit Léon klären · " + st.offen.length),
+      h("ul", { class: "verlangt klaeren" }, st.offen.map((x) => h("li", { class: "ausweg" }, x)))) : null,
     gruppen.map((g, i) => sek("fs-" + i, g.name,
       g.name === "Erklärungen" ? h("p", { class: "hinweis" }, "Mit dem Haken bestätigt ihr die Erklärung für alle Bewerbungen, das CRM kreuzt sie dann in den Formularen an. Bestätigen darf nur, wer für die Firma erklären darf. Stimmt etwas nicht mehr, Haken sofort entfernen.") : null,
       h("div", { class: g.name === "Erklärungen" ? "erkl-liste" : "firma-felder" }, g.felder.map((f) => firmaFeld(f, st.werte[f.schluessel]))))),
     sek("fs-referenzen", "Referenzen · " + st.referenzen.length,
       h("p", { class: "hinweis" }, "Das CRM wählt je Ausschreibung die 3 passendsten freigegebenen Referenzen und setzt sie in jede Referenzliste ein."),
-      st.referenzen.map((r) => h("details", { class: "ref" }, h("summary", {}, h("b", {}, r.titel || "Ohne Titel"), h("small", {}, [r.auftraggeber, [r.von, r.bis].filter(Boolean).join(" bis ")].filter(Boolean).join(" · "))), referenzForm(st, r))),
+      st.referenzen.map((r) => h("details", { class: "ref" + ((r.freigabe || "").toLowerCase() === "ja" ? "" : " entwurf") },
+        h("summary", {}, h("b", {}, r.titel || "Ohne Titel"), h("small", {}, [r.auftraggeber, [r.von, r.bis].filter(Boolean).join(" bis "),
+          (r.freigabe || "").toLowerCase() === "ja" ? "" : "Entwurf, wartet auf Léon"].filter(Boolean).join(" · "))), referenzForm(st, r))),
       neueRef,
       h("button", { class: "btn zweit", type: "button", onclick: (e) => { e.currentTarget.remove(); neueRef.replaceChildren(h("div", { class: "ref neu" }, referenzForm(st, null))); } }, "+ Referenz")),
     sek("fs-nachweise", "Nachweise · " + st.vollstaendig.nachweise + " von " + st.vollstaendig.nachweise_von,
-      h("p", { class: "hinweis" }, "Die Dateien liegen nur auf dem Mac in OneDrive unter AUSSCHREIBUNGEN/00 FIRMIERUNG/02 NACHWEISE. Das CRM legt sie jeder Bewerbung bei, die sie verlangt."),
+      // Kein Ordnerpfad im Text: die Oberfläche liegt öffentlich auf GitHub (Martin: Pfade nie online)
+      h("p", { class: "hinweis" }, "Die Dateien liegen nur auf dem Mac im Ordner der Firmennachweise. Das CRM legt sie jeder Bewerbung bei, die sie verlangt."),
       h("ul", { class: "nachweise" }, st.nachweise.map(nachweisZeile)))));
   if (ziel) setTimeout(() => $(ziel)?.scrollIntoView({ block: "start" }), 60);
 }
