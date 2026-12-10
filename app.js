@@ -5,6 +5,8 @@
 const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [], akte: null };
 const akteVon = (id) => S.akten.find((k) => k.id === id);
 const auftragVon = (id) => S.daten && S.daten.auftraege.find((a) => a.id === id);
+// Was im Netz schon geht, nennt die Netlify Funktion in v1/ich (die Oberfläche ist oft früher online). Am Mac geht alles.
+const netzKann = (f) => !S.netz || !!(S.ich && S.ich.faehig && S.ich.faehig.includes(f));
 
 /* Spalten der Liste: Name, Sortierwert, erste Richtung beim Klick (-1 höchster zuerst, 1 niedrigster oder A zuerst) */
 const SPALTEN = [
@@ -205,7 +207,8 @@ async function konto() {
 
 function toast(text) {
   const t = $("toast");
-  t.textContent = text;
+  // Auch hier jeder Satz in einer eigenen Zeile (SATZ), egal ob der Text von hier oder vom Server kommt
+  t.replaceChildren(...String(text).split(SATZ).flatMap((s, i) => (i ? [h("br"), s] : [s])));
   t.hidden = false;
   clearTimeout(toast.z);
   toast.z = setTimeout(() => (t.hidden = true), 3800);
@@ -218,7 +221,7 @@ async function laden() {
     S.netz ? null : api("/api/v1/firma").then((r) => r.vollstaendig).catch(() => null)]);
   zeichnen();
   nachZeichnen();
-  if (S.akten.some(laeuft)) claudeBeobachten();
+  if (S.akten.some(claudeDran)) claudeBeobachten();
 }
 
 /* ---------- Auswahl je Reiter ---------- */
@@ -456,6 +459,7 @@ async function akteAktion(pfad, daten) {
   try {
     const r = await api(pfad, daten);
     if (r.akte) S.akten = S.akten.map((k) => k.id === r.akte.id ? r.akte : k);
+    if (typeof r.wissen === "number" && S.daten) S.daten.wissen = r.wissen; // Bestätigen und Anheften füllen die Wissensbasis
     zeichnen();
     nachZeichnen();
     return r;
@@ -471,6 +475,25 @@ const SPUR_IKON = { entwurf: "haken", claude: "funke", ihr: "person", fertig: "h
 const spur = (p) => p.erledigt ? "fertig" : p.status === "entwurf" ? "entwurf" : p.baubar ? "claude" : "ihr";
 const zaehlen = (punkte) => punkte.reduce((z, p) => (z[spur(p)]++, z), { entwurf: 0, claude: 0, ihr: 0, fertig: 0 });
 const laeuft = (k) => !!(k.claude && k.claude.laeuft);
+// Claude Auftrag je Punkt, der neueste zählt: wartet, laeuft, fertig, fehler, zurueck, uebersprungen
+const auftragZu = (k, p) => ((k.claude && k.claude.auftraege) || []).find((o) => o.punkt === p.punkt);
+const offenBeiClaude = (o) => !!o && (o.stand === "wartet" || o.stand === "laeuft");
+const claudeDran = (k) => laeuft(k) || ((k.claude && k.claude.auftraege) || []).some(offenBeiClaude);
+const CL_MARKE = { wartet: "wartet", laeuft: "baut", fehler: "Fehler" };
+// Wer einen Punkt erledigen kann. Der Server liefert kann, der Stand im Netz erst nach dem Neustart des Mac Servers:
+// bis dahin grob wie auf dem Server ableiten (ohne Gruppe, die ins Netz nicht mitgeht)
+const MENSCH_PUNKTE = new Set(["Preis eintragen", "Unterschreiben", "Vergabeunterlagen holen", "Angebot einreichen"]);
+const kannVon = (p) => p.kann || (MENSCH_PUNKTE.has(p.punkt) ? "mensch" : p.herkunft === "claude" || p.status === "entwurf" || p.baubar ? "claude" : "mensch");
+// Wie viel ist automatisch erledigt (PRD 16): Punkte, die CRM oder Claude können, fertig oder als Entwurf da, nicht von Hand
+function automatisch(k) {
+  const auto = k.punkte.filter((p) => kannVon(p) !== "mensch");
+  return { fertig: auto.filter((p) => (p.erledigt || p.status === "entwurf") && p.herkunft !== "hand").length, von: auto.length,
+    euch: k.punkte.filter((p) => kannVon(p) === "mensch" && !p.erledigt).length };
+}
+const autoSatz = (k) => {
+  const a = automatisch(k);
+  return a.von ? h("p", { class: "auto-satz" }, h("b", {}, a.fertig + " von " + a.von), " automatisch erledigt", a.euch ? h("span", {}, a.euch + " nur für euch") : null) : null;
+};
 // Namen aus Dateinamen lesbar machen (Martin 10.12.2026): Formulare der Vergabehandbücher heißen wie ihr Inhalt statt
 // „VVB 124_LD ... 07-2019 - Fassung 2022“, dazu Umlaute statt ae und keine Unterstriche oder Bindestriche
 const FORMULAR = { "124": "Eigenerklärung zur Eignung", "234": "Erklärung Bietergemeinschaft", "235": "Leistungen anderer Unternehmen",
@@ -523,12 +546,56 @@ function fortschritt(k, z) {
     ["fertig", "entwurf", "claude", "ihr"].filter((s) => z[s]).map((s) => { const i = h("i", { class: "b-" + s }); i.style.flex = String(z[s]); return i; })),
   h("div", { class: "auto-zahlen" },
     zahl("fertig", z.fertig, "Fertig", "von " + n + " Punkten", ["fertig"]),
-    zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + " Entwürfe zum Prüfen" : "baut auf Knopfdruck", ["claude", "entwurf"]),
+    zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + (z.entwurf === 1 ? " Entwurf" : " Entwürfe") + " zum Prüfen"
+      : S.daten && S.daten.automatik && S.daten.automatik.an ? "baut von selbst" : "baut auf Knopfdruck", ["claude", "entwurf"]),
     zahl("ihr", z.ihr, "Braucht euch", "offen bei euch", ["ihr"]))];
 }
-const claudeStatus = (k) => h("div", { class: "claude-laeuft" }, h("span", { class: "led laeuft" }),
-  "Claude baut gerade " + (k.claude.punkt ? "„" + anzeigeName(k.claude.punkt) + "“" : "alle baubaren Punkte") + ".",
-  h("button", { class: "textlink nur-lokal", type: "button", onclick: claudeFenster }, "Zusehen", ikon("pfeil")));
+// Was Claude in dieser Bewerbung gerade tut: baut (mit Punkt) oder wartet (Martins Mac arbeitet 1 Lauf nach dem anderen ab)
+function claudeStatus(k) {
+  const c = k.claude || {}, au = c.auftraege || [];
+  const bauen = au.filter((o) => o.stand === "laeuft").map((o) => o.punkt), warten = au.filter((o) => o.stand === "wartet").length;
+  const name = (l) => l.length === 1 ? "„" + anzeigeName(l[0]) + "“" : l.length + " Punkte";
+  const text = bauen.length ? "Claude baut gerade " + name(bauen) + "." : c.laeuft ? "Claude baut gerade " + (c.punkt ? name([c.punkt]) : "alle baubaren Punkte") + "."
+    : (warten === 1 ? "1 Punkt wartet" : warten + " Punkte warten") + " auf Claude." + (S.netz ? "\nMartins Mac startet Claude in 1 bis 2 Minuten." : "");
+  return h("div", { class: "claude-laeuft" }, h("span", { class: "led" + (bauen.length || c.laeuft ? " laeuft" : "") }), h("span", { class: "cl-text" }, text),
+    bauen.length && warten ? h("small", {}, warten + " danach") : null,
+    h("button", { class: "textlink nur-lokal", type: "button", onclick: claudeFenster }, "Zusehen", ikon("pfeil")));
+}
+
+// Automatik (Martin 10.12.2026: „automatisiere so weit, wie es geht“): an heißt, nach jedem Ausfüllen baut Claude alles Baubare
+// von selbst. Schalten darf nur Martin, am Mac oder online als Hyper Admin. Dazu der Tagesstand und die Größe der Wissensbasis.
+function automatikZeile() {
+  const box = $("automatik"), au = S.daten && S.daten.automatik;
+  if (!box) return;
+  if (!au) return box.replaceChildren();
+  const darf = !S.netz || (S.ich && S.ich.hyper === true && netzKann("automatik"));
+  const wissen = S.daten.wissen || 0;
+  const schalter = h("button", { class: "schalter" + (au.an ? " an" : ""), type: "button", role: "switch", "aria-checked": String(!!au.an),
+    "aria-label": "Automatik", disabled: !darf, title: darf ? (au.an ? "Automatik ausschalten" : "Automatik einschalten") : "Die Automatik schaltet nur Martin",
+    onclick: async () => {
+      schalter.disabled = true;
+      try {
+        const r = await api("/api/v1/automatik", { an: !au.an });
+        // Mac: der neue Stand direkt, online: der Stand unter automatik, der Mac übernimmt den Schalter beim nächsten Abgleich
+        const { an, heute, grenze, grenze_erreicht } = Object.assign({}, au, S.netz ? r.automatik : r);
+        S.daten.automatik = Object.assign({}, au, { an, heute, grenze, grenze_erreicht });
+        toast(an ? "Automatik an: Nach jedem Ausfüllen baut Claude alles Baubare von selbst." : "Automatik aus: Claude baut nur noch auf Knopfdruck.");
+        if (S.netz && r.wartet) abrufStatus();
+        akten();
+        // Die Automatik stellt gleich Aufträge an: mitschauen, ohne „fertig“ zu melden, falls es nichts zu bauen gibt
+        if (an) claudeBeobachten();
+      } catch (e) { toast(e.message); schalter.disabled = false; }
+    } }, h("i"));
+  box.replaceChildren(schalter,
+    h("div", { class: "auto-text" }, h("b", {}, "Automatik " + (au.an ? "an" : "aus")),
+      h("small", {}, au.an ? "Claude baut nach jedem Ausfüllen alles Baubare von selbst." : "Claude baut nur, wenn ihr auf den Knopf drückt.")),
+    h("div", { class: "auto-zahl", title: "Höchstens " + au.grenze + " Läufe am Tag, danach wartet Claude bis morgen" },
+      h("b", { class: au.grenze_erreicht ? "voll" : "" }, au.heute + " von " + au.grenze), h("small", {}, "Läufe heute")),
+    // Am Mac öffnet die Zahl die Wissensbasis im Fenster Firma, online gibt es nur die Zahl (Texte bleiben auf dem Mac)
+    h(S.netz ? "div" : "button", { class: "auto-zahl", type: S.netz ? null : "button", onclick: S.netz ? null : () => firmaFenster("fs-wissen"),
+      title: "Geprüfte Texte früherer Bewerbungen, auf denen Claude aufbaut" + (S.netz ? "" : ". Klick zeigt sie.") },
+      h("b", {}, wissen), h("small", {}, wissen === 1 ? "Text im Wissen" : "Texte im Wissen")));
+}
 
 // Bewerbungen mit offener Arbeit zuerst, dann nach Frist, abgelaufene Fristen ans Ende
 function aktenReihe() {
@@ -540,9 +607,12 @@ function aktenReihe() {
 
 /* Rechte Hälfte: oben die Auswahl der Bewerbungen, darunter die gewählte Bewerbung mit ihren Zahlen und Spuren */
 function akten() {
+  automatikZeile();
   const reihe = aktenReihe();
   if (!reihe.length) {
-    $("akten").replaceChildren(h("p", { class: "akte-leer" }, S.netz ? "Noch keine Bewerbung. Bewerbungen legt Martin auf seinem Mac an, dann erscheinen sie hier."
+    $("akten").replaceChildren(h("p", { class: "akte-leer" }, S.netz ? (netzKann("akte") && S.ich.rolle === "admin"
+      ? "Noch keine Bewerbung. Öffne in der Liste einen Auftrag und drücke Bewerbung vorbereiten lassen. Martins Mac legt dann den Ordner an und füllt aus."
+      : "Noch keine Bewerbung. Bewerbungen legt Martin auf seinem Mac an, dann erscheinen sie hier.")
       : "Noch keine Bewerbung. Öffne in der Liste einen Auftrag und drücke Bewerben. Dann entsteht der Ordner mit allen Unterlagen und das CRM füllt aus."));
     return zeilen($("akten"));
   }
@@ -554,7 +624,8 @@ function akten() {
       : zk.claude + zk.entwurf ? h("i", { class: "claude", title: "Claude ist dran" }, zk.claude + zk.entwurf)
       : h("i", { class: "fertig", title: "Alles fertig" }, ikon("haken"));
     return h("button", { class: "akte-tab" + (k.id === S.akte ? " an" : ""), type: "button", role: "tab", "aria-selected": String(k.id === S.akte),
-      title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } }, h("span", {}, kurzTitel(k)), marke);
+      title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } },
+      claudeDran(k) ? h("em", { class: "led laeuft", title: "Claude ist dran" }) : null, h("span", {}, kurzTitel(k)), marke);
   }));
   $("akten").replaceChildren(reiter, akteKarte(akteVon(S.akte)));
   zeilen($("akten"));
@@ -578,31 +649,42 @@ function firmaKarte() {
       teil("Nachweise", v.nachweise, v.nachweise_von, "Nachweise, die das CRM jeder Bewerbung beilegt", "fs-nachweise")));
 }
 
-// 1 Punkt als Knopf in der Farbe seiner Spur, Formulare zum Ausfüllen mit Büroklammer
-const pchip = (k, p) => h("button", { class: "pchip " + spur(p), type: "button", title: anzeigeName(p.punkt) + (p.hinweis ? "\n" + p.hinweis : ""),
-  onclick: () => punktFenster(k.id, p.punkt) }, ikon(spur(p) === "ihr" && p.art === "datei" ? "clip" : SPUR_IKON[spur(p)]), h("span", {}, anzeigeName(p.punkt)));
+// 1 Punkt als Knopf in der Farbe seiner Spur, Formulare zum Ausfüllen mit Büroklammer, dazu der Stand bei Claude
+const pchip = (k, p) => {
+  const o = auftragZu(k, p), m = o && !p.erledigt && (offenBeiClaude(o) || (o.stand === "fehler" && p.status !== "entwurf")) ? CL_MARKE[o.stand] : "";
+  return h("button", { class: "pchip " + spur(p), type: "button", title: anzeigeName(p.punkt) + (p.hinweis ? "\n" + p.hinweis : ""),
+    onclick: () => punktFenster(k.id, p.punkt) }, ikon(spur(p) === "ihr" && p.art === "datei" ? "clip" : SPUR_IKON[spur(p)]), h("span", {}, anzeigeName(p.punkt)),
+    m ? h("em", { class: "cl-marke st-" + o.stand }, m) : null);
+};
+// Punkte, die Claude bauen kann und die noch keinen offenen Auftrag haben: dafür gibt es den großen Knopf
+const nochZuBauen = (k) => k.punkte.filter((p) => spur(p) === "claude" && !offenBeiClaude(auftragZu(k, p)));
+const allesKnopf = (k, klein) => {
+  const n = nochZuBauen(k).length;
+  return n && netzKann("claude") ? h("button", { class: "btn nur-admin" + (klein ? " klein" : ""), type: "button", onclick: () => claudeBauen(k.id) },
+    ikon("funke"), n === 1 ? "Claude baut den Punkt" : "Claude macht alle " + n + " fertig") : null;
+};
 
 function akteKarte(k) {
   const a = auftragVon(k.id);
   const z = zaehlen(k.punkte);
-  const lauf = laeuft(k);
   const chips = (s) => k.punkte.filter((p) => spur(p) === s).map((p) => pchip(k, p));
   const block = (s, extra) => z[s] ? h("div", { class: "spur " + s }, h("h5", {}, ikon(SPUR_IKON[s]), SPUR[s] + " · " + z[s]), h("div", { class: "pchips" }, chips(s)), extra) : null;
+  const knopf = allesKnopf(k, true);
   return h("article", { class: "akte", "aria-label": kurzTitel(k) },
     h("button", { class: "akte-kopf", type: "button", title: "Alle Punkte, Ordner und Notizen", onclick: () => akteFenster(k.id) },
       h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", {}, [a && a.auftraggeber, k.vergabenummer].filter(Boolean).join(" · ") || k.ordner)),
       a || k.frist_unterlagen ? fristZelle(fristVon(k, a)) : null),
+    k.punkte.length ? autoSatz(k) : null,
     k.punkte.length ? fortschritt(k, z) : null,
-    lauf ? claudeStatus(k) : null,
+    claudeDran(k) ? claudeStatus(k) : null,
     // Leere Bewerbung: statt 1 Punkt mit Ablagefeld gleich erklären, warum die Unterlagen fehlen und wie ihr sie holt
     k.geladen ? [block("entwurf"),
-      block("claude", z.claude && !lauf ? h("div", { class: "spur-knopf nur-admin nur-lokal" },
-        h("button", { class: "btn klein", type: "button", onclick: () => claudeBauen(k.id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude),
-        h("small", {}, "Die Entwürfe landen im Ordner, ihr prüft sie hier.")) : null),
+      block("claude", knopf ? h("div", { class: "spur-knopf" }, knopf, h("small", {}, "Claude legt Entwürfe ab, ihr prüft sie hier.")) : null),
       block("ihr"),
       block("fertig")] : unterlagenFehlen(k),
     h("div", { class: "akte-fuss" },
       h("button", { class: "btn zweit klein", type: "button", onclick: () => akteFenster(k.id) }, "Alle Punkte und Notizen"),
+      k.geladen && netzKann("claude") ? h("button", { class: "btn zweit klein nur-admin", type: "button", onclick: () => akteFenster(k.id, true) }, ikon("funke"), "Anfrage an Claude") : null,
       h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner"),
       k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null));
 }
@@ -720,29 +802,52 @@ function akteInhalt(k, a) {
     h("div", { class: "d-sek" }, h("h4", {}, "Arbeitsstand"), h("div", { class: "feld" }, notiz)),
     h("div", { class: "d-aktionen" },
       h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner öffnen"),
-      k.geladen ? h("button", { class: "btn zweit nur-admin nur-lokal", type: "button", title: "Alle Formulare mit den aktuellen Firmendaten neu ausfüllen",
-        onclick: async () => { if (await akteAktion("/api/v1/akte/ausfuellen", { id: k.id })) toast("Neu ausgefüllt"); } }, "Neu ausfüllen") : null,
+      k.geladen && netzKann("ausfuellen") ? h("button", { class: "btn zweit nur-admin", type: "button", title: "Alle Formulare mit den aktuellen Firmendaten neu ausfüllen",
+        onclick: async () => { const r = await akteAktion("/api/v1/akte/ausfuellen", { id: k.id }); if (r && !wartet(r, "Neu ausfüllen")) toast("Neu ausgefüllt"); } }, "Neu ausfüllen") : null,
       k.unterlagen_link ? h("a", { class: "btn zweit", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null,
       a ? h("button", { class: "btn zweit", type: "button", onclick: () => detail(a) }, "Auftrag ansehen") : null));
 }
 
+/* Anfrage an Claude (Martin 10.12.2026): ein freier Wunsch wird ein eigener Punkt der Bewerbung, Claude legt dazu einen
+   Entwurf ab. Am Mac und online, Claude startet ohne 2. Freigabe. */
+function anfrageForm(k) {
+  if (!netzKann("claude")) return null;
+  const feld = h("textarea", { id: "anfrage-text", maxlength: "2000", rows: "3", placeholder: "Zum Beispiel: Bieterfrage zur Abgabefrist, ob 1 Woche Verlängerung möglich ist" });
+  const knopf = h("button", { class: "btn", type: "submit" }, ikon("funke"), "An Claude");
+  return h("form", { class: "d-sek anfrage nur-admin", onsubmit: async (e) => {
+      e.preventDefault();
+      const t = feld.value.trim();
+      if (!t) return feld.focus();
+      knopf.disabled = true;
+      if (await claudeBauen(k.id, "", t, "anfrage")) { feld.value = ""; feld.blur(); nachZeichnen(); }
+      knopf.disabled = false;
+    } },
+    h("h4", { class: "claude" }, "Anfrage an Claude"),
+    h("p", { class: "hinweis" }, "Schreibt, was Claude für diese Bewerbung bauen soll.\nEs wird ein eigener Punkt, Claude legt den Entwurf dazu ab."),
+    // Der Hinweis darüber sagt es schon, das Etikett bleibt nur für Bildschirmleser
+    h("div", { class: "feld" }, h("label", { for: "anfrage-text", class: "versteckt" }, "Was soll Claude bauen?"), feld), knopf);
+}
+
 /* Seitenfenster einer Bewerbung: Fortschritt, Claude, alle Punkte, Ordner, Unterlagen, Ausfüllhilfe, Arbeitsstand */
-function akteFenster(id) {
+function akteFenster(id, zurAnfrage) {
   const k = akteVon(id);
   if (!k) return schliessen();
   const a = auftragVon(id);
   const z = zaehlen(k.punkte);
   const f = fristVon(k, a).frist;
+  const knopf = allesKnopf(k);
   oeffnen(h("div", {},
     h("div", { class: "d-kopf" },
       h("div", { class: "chips" }, h("span", { class: "chip an" }, ikon("ordner"), "Bewerbung"), a ? h("span", { class: "chip s-" + a.stufe }, stufeName(a.stufe)) : null),
       h("h2", {}, a ? a.titel : kurzTitel(k)),
       h("p", {}, [a && a.auftraggeber, f ? "Abgabe bis " + datum(f) + (f.length >= 16 ? " um " + f.slice(11, 16) + " Uhr" : "") : null].filter(Boolean).join(" · ") || k.ordner)),
-    k.punkte.length ? h("div", { class: "d-sek balken-box" }, fortschritt(k, z)) : null,
-    laeuft(k) ? claudeStatus(k) : null,
-    z.claude && !laeuft(k) ? h("div", { class: "d-aktionen nur-admin nur-lokal" }, h("button", { class: "btn", type: "button", onclick: () => claudeBauen(id) }, ikon("funke"), z.claude === 1 ? "Claude baut den Punkt" : "Claude baut alle " + z.claude)) : null,
+    k.punkte.length ? h("div", { class: "d-sek balken-box" }, autoSatz(k), fortschritt(k, z)) : null,
+    claudeDran(k) ? claudeStatus(k) : null,
+    knopf ? h("div", { class: "d-aktionen" }, knopf) : null,
     k.geladen ? null : h("div", { class: "d-sek" }, unterlagenFehlen(k)),
+    k.geladen ? anfrageForm(k) : null,
     akteInhalt(k, a)), { art: "akte", id });
+  if (zurAnfrage && $("anfrage-text")) setTimeout(() => { $("anfrage-text").scrollIntoView({ block: "center", behavior: "smooth" }); $("anfrage-text").focus({ preventScroll: true }); }, 80);
 }
 
 /* Seitenfenster eines Punkts (Martin 10.12.2026): oben 1 Satz, was das ist, darunter groß der Stand mit genau 1 Handlung.
@@ -751,7 +856,7 @@ const STAND_TITEL = { fertig: "Fertig", ihr: "Braucht euch", claude: "Claude kan
 const geldGenau = (n) => n == null ? "" : Number(n).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const standKarte = (s, titel, text, ...aktion) => h("section", { class: "stand " + s },
   h("b", { class: "stand-titel" }, titel), text ? h("p", {}, text) : null,
-  aktion.flat().some(Boolean) ? h("div", { class: "stand-aktion" }, aktion) : null);
+  aktion.flat().some(Boolean) ? h("div", { class: "stand-aktion" }, aktion.flat()) : null);
 const dateienSek = (d, titel) => {
   const namen = d.flatMap((x) => x.dateien || []);
   return namen.length ? h("div", { class: "d-sek" }, h("h4", {}, titel), dateiListe(namen)) : null;
@@ -775,11 +880,53 @@ function punktFenster(id, name) {
       h("h2", {}, anzeigeName(p.punkt)),
       wasIst(p) ? h("p", { class: "was" }, wasIst(p)) : null),
     teil(k, p, s, d, haken),
-    laeuft(k) ? claudeStatus(k) : null,
+    claudeDran(k) && !offenBeiClaude(auftragZu(k, p)) ? claudeStatus(k) : null,
     zitate.length ? h("details", { class: "unterlagen zitate" }, h("summary", {}, "Was die Vergabeunterlagen dazu sagen · " + zitate.length),
       h("ul", { class: "verlangt" }, zitate.map((x) => h("li", {}, x.text, h("small", {}, "Aus " + anzeigeName(x.quelle)))))) : null,
     S.netz && !d.length ? h("p", { class: "hinweis" }, "Die genauen Angaben und Dateien stehen im Dashboard auf Martins Mac.") : null),
     { art: "punkt", id, punkt: p.punkt });
+}
+
+// Wunsch an Claude: optionales Feld und 1 Knopf. bauen für einen neuen Punkt, neu für einen Entwurf oder einen fertigen Punkt.
+function wunschForm(k, p, text, art, zweit) {
+  const id = "wunsch-" + art;
+  const feld = h("textarea", { id, maxlength: "2000", rows: "2", placeholder: art === "neu" ? "Was soll besser werden? Zum Beispiel kürzer, mit Bezug auf Anforderung 4"
+    : "Optional: was Claude beachten soll" });
+  const knopf = h("button", { class: "btn" + (zweit ? " zweit" : ""), type: "submit" }, ikon("funke"), text);
+  return h("form", { class: "wunsch nur-admin", onsubmit: async (e) => {
+      e.preventDefault();
+      knopf.disabled = true;
+      // Erst nach dem Leeren zeichnet nachZeichnen das Fenster neu, ein angefangener Wunsch hält den Neuaufbau sonst an
+      if (await claudeBauen(k.id, p.punkt, feld.value.trim(), art)) { feld.value = ""; feld.blur(); nachZeichnen(); } else knopf.disabled = false;
+    } }, h("label", { class: "versteckt", for: id }, "Wunsch an Claude"), feld, knopf);
+}
+// Worauf Claudes Entwurf aufbaut: geprüfte Texte früherer Bewerbungen aus der Wissensbasis
+const grundlageZeile = (p) => p.grundlage && p.grundlage.length ? h("p", { class: "grundlage" }, ikon("haken"), "Aufgebaut auf geprüften Texten: ",
+  p.grundlage.map((g) => "„" + anzeigeName(g.punkt) + "“" + (g.akte ? " aus " + g.akte : "")).join(", ")) : null;
+// Offenen Auftrag stoppen oder zurückziehen. Nur echte Aufträge (nr > 0), online steht bis zum Abgleich ein Platzhalter mit nr 0.
+// Am Mac sofort erledigt, online setzt es Martins Mac beim nächsten Abgleich um
+const zurueckText = (lief, r) => !S.netz ? (lief ? "Claude ist gestoppt." : "Zurückgezogen.")
+  : r && r.mac === false ? (lief ? "Claude wird gestoppt, sobald Martins Mac wieder an ist." : "Zurückgezogen. Martins Mac nimmt den Auftrag heraus, sobald er wieder an ist.")
+  : lief ? "Claude wird gestoppt. Martins Mac hält den Lauf in 1 bis 2 Minuten an." : "Zurückgezogen. Martins Mac nimmt den Auftrag in 1 bis 2 Minuten heraus.";
+const zurueckKnopf = (o) => offenBeiClaude(o) && o.nr > 0 && netzKann("claude") ? h("button", { class: "btn zweit nur-admin", type: "button", onclick: async (e) => {
+  e.currentTarget.disabled = true;
+  const r = await akteAktion(S.netz ? "/api/v1/claude/zurueck" : "/api/v1/claude/auftrag", S.netz ? { nr: o.nr } : { zurueck: o.nr });
+  if (!r) return;
+  toast(zurueckText(o.stand === "laeuft", r));
+  if (!S.netz) aktenNeu();
+} }, o.stand === "laeuft" ? "Stoppen" : "Zurückziehen") : null;
+
+// Stand bei Claude für 1 Punkt: wartet oder baut (mit Zurückziehen), Fehler mit Grund, sonst der Knopf
+function claudeKarte(k, p, s, o) {
+  if (!netzKann("claude")) return standKarte(s, STAND_TITEL[s], (p.hinweis ? p.hinweis + "\n" : "") + "Claude baut das im Dashboard auf Martins Mac.");
+  if (offenBeiClaude(o))
+    return standKarte("claude", o.stand === "laeuft" ? "Claude baut das gerade" : "Wartet auf Claude",
+      (o.von ? "Angestoßen von " + o.von + (o.zeit ? " um " + o.zeit.slice(11, 16) + " Uhr" : "") + "." : "")
+        + (o.stand === "laeuft" ? "\nDer Entwurf erscheint hier, sobald er fertig ist." : S.netz ? "\nMartins Mac startet Claude in 1 bis 2 Minuten." : "\nClaude baut 1 Bewerbung nach der anderen."), zurueckKnopf(o));
+  if (o && o.stand === "fehler")
+    return standKarte("claude", "Claude hat keinen Entwurf abgelegt", (S.netz || !o.ergebnis ? "Den Grund zeigt das Dashboard auf Martins Mac." : o.ergebnis.slice(0, 600)),
+      wunschForm(k, p, "Noch einmal versuchen", "neu"));
+  return standKarte("claude", STAND_TITEL.claude, p.hinweis, wunschForm(k, p, "Claude baut das", "bauen"));
 }
 
 // Formulare, Konzept, Referenzen und eigene Punkte: Stand, 1 Handlung, was das CRM gemacht hat, Datei und eigene Fassung
@@ -788,13 +935,19 @@ function allgemeinTeil(k, p, s, d, haken) {
   const angaben = d.filter((x) => !x.quelle && !x.art && !x.schritt);
   const bereich = p.bereich || (p.art === "datei" ? "02 ZU BEARBEITEN" : "03 ANGEBOT");
   const zeigen = p.datei ? h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(k.id, bereich) }, ikon("ordner"), "Im Ordner zeigen") : null;
-  const aktion = s === "claude" ? (laeuft(k) ? null : h("button", { class: "btn nur-admin nur-lokal", type: "button", onclick: () => claudeBauen(k.id, p.punkt) }, ikon("funke"), "Claude baut das"))
-    : s === "entwurf" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt")
+  const o = auftragZu(k, p);
+  // Neu machen lassen: bei Entwürfen und bei Punkten, die Claude gebaut hat, auch wenn sie schon fertig sind
+  const neuMachen = (s === "entwurf" || (s === "fertig" && kannVon(p) === "claude")) && netzKann("claude") && !offenBeiClaude(o)
+    ? h("details", { class: "unterlagen neu-machen nur-admin" }, h("summary", {}, "Neu machen lassen"), wunschForm(k, p, "Neu machen lassen", "neu", true)) : null;
+  const aktion = s === "entwurf" ? [h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt"), zurueckKnopf(o)]
     : p.punkt === "Referenzen auswählen" ? h("button", { class: "btn" + (s === "fertig" ? " zweit" : "") + " nur-lokal", type: "button", onclick: () => firmaFenster("fs-referenzen") }, "Referenzen ansehen")
     : s === "ihr" && fehlt.length && p.art === "datei" && !S.netz ? fehltFelder(fehlt)
     : s === "ihr" ? h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Erledigt")
     : zeigen;
-  return [standKarte(s, STAND_TITEL[s], p.hinweis, aktion),
+  const entwurfText = [p.hinweis, offenBeiClaude(o) ? "Claude baut gerade eine neue Fassung." : "Passt er, hakt ihn ab.\nDann lernt Claude daraus für die nächsten Bewerbungen."].filter(Boolean).join("\n");
+  return [s === "claude" ? claudeKarte(k, p, s, o) : standKarte(s, STAND_TITEL[s], s === "entwurf" ? entwurfText : p.hinweis, aktion),
+    s === "entwurf" || s === "fertig" ? grundlageZeile(p) : null,
+    neuMachen,
     angaben.length ? h("div", { class: "d-sek" }, h("h4", {}, s === "fertig" ? "Was das CRM gemacht hat" : "Gut zu wissen"),
       h("ul", { class: "verlangt" }, angaben.map((x) => h("li", { class: /^(Ausweg|Es fehlen)/.test(x.text) ? "ausweg" : "" }, x.text)))) : null,
     p.datei && aktion !== zeigen ? h("div", { class: "d-sek nur-lokal" }, h("h4", {}, "Datei"),
@@ -933,14 +1086,21 @@ function holenTeil(k, p, s, d) {
   const rest = d.filter((x) => x !== grund && !x.schritt);
   const feld = h("input", { id: "unterlagen-link", type: "url", maxlength: "600", placeholder: "https://", autocomplete: "off" });
   const frei = start && !/(^|\.)evergabe\.de$/.test(hostVon(start));
+  const perLink = frei && !k.geladen && netzKann("link");
   return [standKarte(k.geladen ? s : "ihr", k.geladen ? STAND_TITEL[s] : "Die Unterlagen fehlen noch",
-      grund ? grund.text : S.netz ? "Martin lädt sie auf seinem Mac hoch.\nDann füllt das CRM alle Formulare aus." : p.hinweis,
+      grund ? grund.text : S.netz ? (perLink ? "Sind sie frei ladbar, tragt unten den Link ein.\nMartins Mac lädt sie und füllt alle Formulare aus."
+        : "Martin lädt sie auf seinem Mac hoch.\nDann füllt das CRM alle Formulare aus.") : p.hinweis,
       start ? h("a", { class: "btn", href: start, target: "_blank", rel: "noopener noreferrer" }, hostVon(start) + " öffnen", ikon("pfeil")) : null),
     schritte.length ? h("div", { class: "d-sek" }, h("h4", {}, "So holt ihr sie"), schrittListe(k, schritte.map((x) => Object.assign({}, x, { link: "" })))) : null,
     rest.length ? h("div", { class: "d-sek" }, h("h4", {}, "Gut zu wissen"), h("ul", { class: "verlangt" }, rest.map((x) => h("li", {}, x.text)))) : null,
-    frei && !S.netz && !k.geladen ? h("form", { class: "d-sek link-form nur-lokal", onsubmit: async (e) => {
+    perLink ? h("form", { class: "d-sek link-form nur-admin", onsubmit: async (e) => {
         e.preventDefault();
-        if (feld.value.trim() && await akteAktion("/api/v1/akte/link", { id: k.id, link: feld.value.trim() })) toast("Unterlagen geladen. Das CRM füllt die Bewerbung aus.");
+        const r = feld.value.trim() && await akteAktion("/api/v1/akte/link", { id: k.id, link: feld.value.trim() });
+        if (!r) return;
+        if (!wartet(r, "Unterlagen laden")) toast("Unterlagen geladen. Das CRM füllt die Bewerbung aus.");
+        feld.value = "";
+        feld.blur();
+        nachZeichnen();
       } },
       h("h4", {}, "Oder per Link"), h("div", { class: "feld" }, h("label", { for: "unterlagen-link" }, "Link zu frei ladbaren Vergabeunterlagen"), feld),
       h("button", { class: "btn zweit klein", type: "submit" }, "Unterlagen laden")) : null];
@@ -962,6 +1122,8 @@ function nachZeichnen() {
   const f = S.fenster, fokus = document.activeElement;
   if (!f || !$("drawer").classList.contains("offen")) return;
   if ($("drawer").contains(fokus) && (fokus.tagName === "TEXTAREA" || (fokus.tagName === "INPUT" && !/checkbox|file/.test(fokus.type)))) return;
+  // Angefangene Wünsche an Claude oder einen eingetragenen Link nicht durch einen Neuaufbau verlieren
+  if ([...$("drawer").querySelectorAll(".wunsch textarea, .anfrage textarea, .link-form input")].some((x) => x.value.trim())) return;
   const y = $("drawer").scrollTop;
   if (f.art === "akte") akteFenster(f.id);
   else if (f.art === "punkt") punktFenster(f.id, f.punkt);
@@ -970,23 +1132,58 @@ function nachZeichnen() {
   $("drawer").scrollTop = y;
 }
 
-/* Claude baut die baubaren Punkte einer Bewerbung auf Martins Mac, als Entwurf zum Prüfen */
-async function claudeBauen(id, punkt) {
-  const r = await akteAktion("/api/v1/akte/claude", punkt ? { id, punkt } : { id });
-  if (!r) return;
-  toast("Claude baut jetzt " + (punkt ? "„" + anzeigeName(punkt) + "“" : "alle baubaren Punkte") + ". Die Entwürfe erscheinen hier zum Prüfen.");
+/* Claude Auftrag (Martin 10.12.2026: Knopf drücken, Claude startet sofort, auch online): bauen (1 Punkt oder alle baubaren),
+   neu (mit Wunsch), anfrage (freier Wunsch wird ein eigener Punkt). Der Mac arbeitet 1 Lauf nach dem anderen ab. */
+async function claudeBauen(id, punkt, notiz, art) {
+  const k = akteVon(id), vorher = punkt ? [punkt] : k && art !== "anfrage" ? nochZuBauen(k).map((p) => p.punkt) : [];
+  const r = await akteAktion("/api/v1/akte/claude", { id, punkt: punkt || "", notiz: notiz || "", art: art || "bauen" });
+  if (!r) return false;
+  const namen = r.punkte || vorher;
+  const was = art === "anfrage" ? "Die Anfrage" : namen.length === 1 ? "„" + anzeigeName(namen[0]) + "“" : namen.length ? namen.length + " Punkte" : "Der Auftrag";
+  toast(S.netz ? was + (r.mac ? " ist angenommen. Martins Mac startet Claude in 1 bis 2 Minuten." : " wartet, bis Martins Mac wieder an ist. Dann startet Claude von selbst.")
+    : "Claude baut " + (was === "Die Anfrage" ? "die Anfrage" : was) + ". Die Entwürfe erscheinen hier zum Prüfen.");
+  if (S.netz) abrufStatus();
   claudeBeobachten(true);
+  return true;
 }
+async function aktenNeu() {
+  try { S.akten = await api("/api/v1/akten"); akten(); nachZeichnen(); } catch { /* der nächste Abruf holt es */ }
+}
+// Entwürfe als Kennung je Punkt und Datei: daraus zählt die Meldung am Ende, wie viele neu sind
+const entwuerfe = () => new Set(S.akten.flatMap((k) => k.punkte.filter((p) => p.status === "entwurf").map((p) => k.id + "|" + p.punkt + "|" + (p.datei || ""))));
+// Solange Claude dran ist, den Stand nachladen: am Mac alle 4 Sekunden, online alle 20 (der Mac gleicht jede Minute ab)
 function claudeBeobachten(gestartet) {
   clearTimeout(claudeBeobachten.z);
   if (gestartet) claudeBeobachten.lief = true;
+  if (!claudeBeobachten.vorher) claudeBeobachten.vorher = entwuerfe();
   claudeBeobachten.z = setTimeout(async () => {
-    try { S.akten = await api("/api/v1/akten"); } catch { return claudeBeobachten(); }
-    akten();
-    nachZeichnen();
-    if (S.akten.some(laeuft)) { claudeBeobachten.lief = true; return claudeBeobachten(); }
-    if (claudeBeobachten.lief) { claudeBeobachten.lief = false; toast("Claude ist fertig. Die Entwürfe stehen unter Entwurf prüfen."); }
-  }, 4000);
+    if (document.hidden) return claudeBeobachten();
+    let neu;
+    try { neu = await api("/api/v1/akten"); } catch { return claudeBeobachten(); }
+    // Nur neu zeichnen, wenn sich etwas geändert hat: sonst verliert ein Klick, der gerade auf einen Knopf geht, sein Ziel
+    const anders = JSON.stringify(neu) !== JSON.stringify(S.akten);
+    S.akten = neu;
+    if (anders) { akten(); nachZeichnen(); }
+    if (S.akten.some(claudeDran)) { claudeBeobachten.lief = true; return claudeBeobachten(); }
+    // Fertig: nur melden, was wirklich neu ist (nach Stoppen oder Fehler zeigt der Punkt selbst den Stand)
+    const vorher = claudeBeobachten.vorher;
+    claudeBeobachten.vorher = null;
+    if (claudeBeobachten.lief) {
+      claudeBeobachten.lief = false;
+      automatikNeu();
+      const neu = [...entwuerfe()].filter((x) => !vorher.has(x)).length;
+      if (neu) toast("Claude ist fertig. " + (neu === 1 ? "1 neuer Entwurf steht" : neu + " neue Entwürfe stehen") + " unter Entwurf prüfen.");
+    }
+  }, S.netz ? 20000 : 4000);
+}
+// Nach einem Lauf zählt „Läufe heute“ weiter: am Mac aus der Warteschlange, online mit dem ganzen Stand
+async function automatikNeu() {
+  try {
+    if (S.netz) return await laden();
+    const q = await api("/api/v1/claude/auftraege");
+    S.daten.automatik = { an: q.an, heute: q.heute, grenze: q.grenze, grenze_erreicht: q.grenze_erreicht, wartet: q.wartet, laeuft: q.laeuft };
+    automatikZeile();
+  } catch { /* der nächste Abruf holt es */ }
 }
 
 /* ---------- Firma: einmal hinterlegen, jede Bewerbung füllt sich damit ---------- */
@@ -1064,9 +1261,39 @@ function nachweisZeile(n) {
     h("label", { class: "btn zweit nur-lokal datei" }, n.stand === "fehlt" ? "Datei wählen" : "Ersetzen", datei), bis);
 }
 
+/* Wissensbasis (wissen.py): geprüfte Texte früherer Bewerbungen, ohne Beträge. Je Punkt gilt die zuletzt bestätigte Fassung.
+   Den ganzen Text lädt erst das Aufklappen, Herausnehmen braucht 2 Klicks. */
+function wissenZeile(b) {
+  const text = h("p", { class: "wissen-text" }, b.anfang + (b.zeichen > 280 ? " …" : ""));
+  const weg = h("button", { class: "btn zweit klein", type: "button", onclick: async () => {
+    if (!weg.classList.contains("sicher")) {
+      weg.classList.add("sicher");
+      weg.textContent = "Wirklich herausnehmen";
+      setTimeout(() => { weg.classList.remove("sicher"); weg.textContent = "Aus dem Wissen nehmen"; }, 4000);
+      return;
+    }
+    try {
+      await api("/api/v1/bausteine", { loeschen: b.nr });
+      zeile.remove();
+      if (S.daten) S.daten.wissen = Math.max(0, (S.daten.wissen || 1) - 1);
+      automatikZeile();
+      toast("Herausgenommen. Claude nutzt den Text nicht mehr.");
+    } catch (e) { toast(e.message); }
+  } }, "Aus dem Wissen nehmen");
+  const zeile = h("details", { class: "ref wissen", ontoggle: async () => {
+      if (!zeile.open || zeile.dataset.ganz) return;
+      try { text.textContent = (await api("/api/v1/bausteine?nr=" + b.nr)).text; zeile.dataset.ganz = "1"; } catch (e) { toast(e.message); }
+    } },
+    h("summary", {}, h("b", {}, anzeigeName(b.punkt)),
+      h("small", {}, [b.akte, datum(b.zeit), b.herkunft === "hand" ? "eigene Fassung" : "von Claude, von euch bestätigt",
+        b.genutzt ? (b.genutzt === 1 ? "1 Mal genutzt" : b.genutzt + " Mal genutzt") : "noch nicht genutzt"].filter(Boolean).join(" · "))),
+    text, h("div", { class: "d-aktionen" }, weg));
+  return zeile;
+}
+
 async function firmaFenster(ziel) {
-  let st;
-  try { st = await api("/api/v1/firma"); } catch (e) { toast(e.message); return; }
+  let st, bs;
+  try { [st, bs] = await Promise.all([api("/api/v1/firma"), api("/api/v1/bausteine").catch(() => [])]); } catch (e) { toast(e.message); return; }
   const gruppen = [];
   for (const f of st.felder) {
     let g = gruppen.find((x) => x.name === f.gruppe);
@@ -1082,7 +1309,7 @@ async function firmaFenster(ziel) {
       h("p", {}, "Einmal hinterlegen. Das CRM setzt es in jede Bewerbung ein und füllt alle offenen Bewerbungen neu aus."),
       h("p", { class: "firma-stand", id: "firmaStand" }, standText(st.vollstaendig)),
       st.zugriff === false ? h("p", { class: "warn" }, "Der CRM Dienst darf OneDrive gerade nicht lesen. Nachweise erscheinen erst, wenn der Mac es erlaubt.") : null,
-      h("div", { class: "chips" }, [["fs-0", "Erklärungen"], ["fs-1", "Stammdaten"], ["fs-referenzen", "Referenzen"], ["fs-nachweise", "Nachweise"]].map(([i, n]) =>
+      h("div", { class: "chips" }, [["fs-0", "Erklärungen"], ["fs-1", "Stammdaten"], ["fs-referenzen", "Referenzen"], ["fs-nachweise", "Nachweise"], ["fs-wissen", "Wissen"]].map(([i, n]) =>
         h("button", { class: "chip", type: "button", onclick: () => $(i)?.scrollIntoView({ behavior: "smooth" }) }, n)))),
     // Was nur Léon beantworten kann: steht oben, bis es erledigt ist
     st.offen && st.offen.length ? h("section", { class: "d-sek" }, h("h4", { class: "ihr" }, "Mit Léon klären · " + st.offen.length),
@@ -1100,7 +1327,10 @@ async function firmaFenster(ziel) {
     sek("fs-nachweise", "Nachweise · " + st.vollstaendig.nachweise + " von " + st.vollstaendig.nachweise_von,
       // Kein Ordnerpfad im Text: die Oberfläche liegt öffentlich auf GitHub (Martin: Pfade nie online)
       h("p", { class: "hinweis" }, "Die Dateien liegen nur auf dem Mac im Ordner der Firmennachweise. Das CRM legt sie jeder Bewerbung bei, die sie verlangt."),
-      h("ul", { class: "nachweise" }, st.nachweise.map(nachweisZeile)))));
+      h("ul", { class: "nachweise" }, st.nachweise.map(nachweisZeile))),
+    sek("fs-wissen", "Wissen · " + bs.length,
+      h("p", { class: "hinweis" }, "Hier stehen geprüfte Texte früherer Bewerbungen, Claude baut neue Entwürfe darauf auf.\nEin Text kommt dazu, wenn ihr „Entwurf passt“ drückt oder eine eigene Fassung anheftet.\nBeträge nimmt das CRM vorher heraus."),
+      bs.length ? h("div", { class: "wissen-liste" }, bs.map(wissenZeile)) : h("p", { class: "hinweis" }, "Noch leer.\nDer 1. bestätigte Entwurf kommt hierher."))));
   if (ziel) setTimeout(() => $(ziel)?.scrollIntoView({ block: "start" }), 60);
 }
 
@@ -1149,9 +1379,12 @@ function pruefBlock(a) {
 
 function bewerbenBlock(a) {
   const k = akteVon(a.id);
-  // Ordner anlegen und Unterlagen laden schreibt Dateien: das geht nur auf Martins Mac, nie aus dem Netz
-  if (!k && S.netz) return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
+  // Online bereitet Martins Mac die Bewerbung vor (Martin 10.12.2026), solange die Netlify Funktion das schon kann
+  if (!k && S.netz && !netzKann("akte")) return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
     h("p", { class: "hinweis" }, "Die Bewerbung legt Martin im Dashboard auf seinem Mac an, weil dabei Dateien entstehen."));
+  // Schon beauftragt: kein 2. Knopf, bis der Mac die Bewerbung angelegt hat (der Neuaufbau des Fensters würde ihn sonst zurückholen)
+  if (!k && S.netz && S.vorbereitet && S.vorbereitet.has(a.id)) return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
+    h("p", { class: "hinweis" }, "Beauftragt.\nMartins Mac legt die Bewerbung an, sie erscheint in wenigen Minuten unter Bewerbungen."));
   if (k) {
     const z = zaehlen(k.punkte);
     return h("div", { class: "d-sek" }, h("h4", {}, "Bewerbung"),
@@ -1164,13 +1397,16 @@ function bewerbenBlock(a) {
   const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
   const kurz = h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
-  const text = () => [ikon("ordner"), "Bewerben: Ordner anlegen und Unterlagen laden"];
+  const text = () => [ikon("ordner"), S.netz ? "Bewerbung vorbereiten lassen" : "Bewerben: Ordner anlegen und Unterlagen laden"];
   const knopf = h("button", { class: "btn", type: "button" }, ...text());
   knopf.addEventListener("click", async () => {
     knopf.disabled = true;
-    knopf.textContent = "Lade Unterlagen …";
+    knopf.textContent = S.netz ? "Wird beauftragt …" : "Lade Unterlagen …";
+    // Online erst merken, dann senden: akteAktion zeichnet das Fenster neu und soll dann schon „Beauftragt“ zeigen
+    if (S.netz) (S.vorbereitet = S.vorbereitet || new Set()).add(a.id);
     const r = await akteAktion("/api/v1/akte", { id: a.id, link: link.value.trim(), kurzname: kurz.value.trim() });
-    if (r && wartet(r, "Bewerbungsordner")) { knopf.textContent = "Ordner beauftragt"; return; }
+    if (r && wartet(r, "Bewerbung vorbereiten")) return;
+    if (S.netz) { S.vorbereitet.delete(a.id); nachZeichnen(); }
     if (r) {
       toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
       // Die neue Bewerbung steht danach rechts oben und ihr Fenster ist offen
@@ -1180,6 +1416,7 @@ function bewerbenBlock(a) {
     } else { knopf.disabled = false; knopf.replaceChildren(...text()); }
   });
   return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
+    S.netz ? h("p", { class: "hinweis" }, "Martins Mac legt den Ordner an, lädt die Unterlagen und füllt alle Formulare aus.\nIst die Automatik an, baut Claude danach alles Baubare.") : null,
     h("p", { class: "hinweis" }, auto ? "Die Unterlagen lädt das CRM selbst von der Plattform." :
       "Für diese Plattform den Link zur Ausschreibung auf der Vergabeplattform eintragen. Bei Vergabemarktplätzen der Länder und DTVP lädt das CRM dann alles selbst, sonst entsteht nur der Ordner."),
     auto ? null : h("div", { class: "feld" }, link),
@@ -1320,7 +1557,7 @@ function neuFormular() {
 }
 
 /* ---------- Befehle an Claude: gesprochen oder geschrieben, nur im Dashboard auf Martins Mac ---------- */
-const CL = { z: null };
+const CL = { z: null, zeichen: null };
 const CL_STATUS = { laeuft: "arbeitet", fertig: "fertig", fehler: "Fehler", abgebrochen: "abgebrochen" };
 const PLATZHALTER = "Sag oder schreib Claude, was zu tun ist, zum Beispiel: Leg für Forst die Bewerbung an";
 
@@ -1344,17 +1581,67 @@ function claudeEintrag(b) {
     h("small", {}, (CL_STATUS[b.status] || b.status) + " · " + (b.zeit || "").slice(11, 16), stopp));
 }
 
+/* Aufträge an Claude je Bewerbung (auftraege.py): was baut, was wartet, was zuletzt fertig wurde, mit Grund und Zurückziehen */
+const AUFTRAG_STAND = { wartet: "wartet", laeuft: "baut", fertig: "fertig", fehler: "Fehler", zurueck: "zurückgezogen", uebersprungen: "übersprungen" };
+const AUFTRAG_ART = { bauen: "", neu: "neu machen", anfrage: "Anfrage" };
+function auftragZeile(o, schritte) {
+  const offen = offenBeiClaude(o);
+  const k = akteVon(o.aid);
+  const zum = k && k.punkte.some((p) => p.punkt === o.punkt);
+  // Stand als st-…: „zurueck“ allein ist schon die Klasse des Zurück Knopfs im Punktfenster
+  return h("li", { class: "cl-auftrag st-" + o.stand },
+    h("div", { class: "cl-a-kopf" },
+      h("span", { class: "cl-marke st-" + o.stand }, AUFTRAG_STAND[o.stand] || o.stand),
+      h(zum ? "button" : "b", { class: "cl-a-punkt", type: zum ? "button" : null, onclick: zum ? () => punktFenster(o.aid, o.punkt) : null }, anzeigeName(o.punkt)),
+      offen ? h("button", { class: "x", type: "button", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try { await api("/api/v1/claude/auftrag", { zurueck: o.nr }); toast(zurueckText(o.stand === "laeuft")); aktenNeu(); claudeAktualisieren(); }
+        catch (err) { toast(err.message); }
+      } }, o.stand === "laeuft" ? "Stoppen" : "Zurückziehen") : null),
+    h("small", {}, [o.titel, AUFTRAG_ART[o.art], o.von && "von " + o.von + (o.quelle === "netz" ? " online" : ""), (o.zeit || "").slice(11, 16) + " Uhr"].filter(Boolean).join(" · ")),
+    o.notiz ? h("p", { class: "cl-wunsch" }, "Wunsch: " + o.notiz) : null,
+    schritte && schritte.length ? h("ol", { class: "cl-schritte" }, schritte.map((s) => h("li", {}, s))) : null,
+    !offen && o.ergebnis && o.stand !== "fertig" ? h("p", { class: "cl-grund" }, o.ergebnis.slice(0, 400)) : null);
+}
+function schlangeZeigen(q, bau) {
+  const alle = q.auftraege || [];
+  const offen = alle.filter(offenBeiClaude).sort((a, b) => (b.stand === "laeuft") - (a.stand === "laeuft") || a.nr - b.nr);
+  const zuletzt = alle.filter((o) => !offenBeiClaude(o)).slice(0, 8);
+  const gezeigt = new Set();
+  // Laufen mehrere Punkte einer Bewerbung in 1 Lauf, stehen Claudes Schritte nur beim ersten
+  const schritte = (o) => {
+    if (o.stand !== "laeuft" || gezeigt.has(o.befehl)) return null;
+    gezeigt.add(o.befehl);
+    return ((bau.find((b) => b.nr === o.befehl) || {}).schritte || []).slice(-6);
+  };
+  return [
+    h("li", { class: "cl-a-stand" }, "Automatik " + (q.an ? "an" : "aus") + " · heute " + q.heute + " von " + q.grenze + " Läufen"
+      + (q.grenze_erreicht ? " · Grenze erreicht, Claude wartet bis morgen" : "")),
+    ...(offen.length ? offen.map((o) => auftragZeile(o, schritte(o))) : [h("li", { class: "hinweis" }, "Gerade baut Claude nichts.\nJeder Knopf „Claude baut das“ stellt hier einen Auftrag an.")]),
+    zuletzt.length ? h("li", { class: "cl-a-titel" }, "Zuletzt") : null,
+    ...zuletzt.map((o) => auftragZeile(o))].filter(Boolean); // replaceChildren schreibt null sonst als Text „null“
+}
+
 async function claudeAktualisieren() {
   clearTimeout(CL.z);
-  const box = $("clListe");
+  const box = $("clListe"), schlange = $("clSchlange");
   if (!box || !$("drawer").classList.contains("offen")) return; // Fenster geschlossen oder ein anderes offen
-  let r;
-  try { r = await api("/api/v1/claude"); } catch (e) { box.replaceChildren(h("li", { class: "hinweis" }, e.message)); return; }
+  let r, q;
+  try { [r, q] = await Promise.all([api("/api/v1/claude"), api("/api/v1/claude/auftraege").catch(() => null)]); }
+  catch (e) { box.replaceChildren(h("li", { class: "hinweis" }, e.message)); return; }
+  const weiter = r.laeuft || (q && (q.wartet || q.laeuft));
+  // Unverändert: nicht neu zeichnen, damit Stoppen und Zurückziehen beim Klicken nicht unter der Maus verschwinden
+  const zeichen = JSON.stringify([r, q]);
+  if (zeichen === CL.zeichen) { if (weiter) CL.z = setTimeout(claudeAktualisieren, 2000); return; }
+  CL.zeichen = zeichen;
   const alle = r.befehle || [];
-  const g = alle.length ? alle[alle.length - 1].gespraech : 0;
-  const jetzt = alle.filter((b) => b.gespraech === g);
+  // Bau Läufe gehören zu einer Bewerbung (akte) und stehen oben, das Gespräch sind nur die eigenen Befehle
+  const gespraech = alle.filter((b) => !b.akte);
+  const g = gespraech.length ? gespraech[gespraech.length - 1].gespraech : 0;
+  const jetzt = gespraech.filter((b) => b.gespraech === g);
+  if (schlange && q) { schlange.replaceChildren(...schlangeZeigen(q, alle.filter((b) => b.akte))); zeilen(schlange); }
   box.replaceChildren(...(jetzt.length ? jetzt.map(claudeEintrag) : [h("li", { class: "hinweis" }, "Noch kein Befehl. Sprich oder schreib, was Claude tun soll.")]));
-  if (r.laeuft) CL.z = setTimeout(claudeAktualisieren, 2000);
+  if (weiter) CL.z = setTimeout(claudeAktualisieren, 2000);
 }
 
 async function claudeFenster() {
@@ -1363,12 +1650,15 @@ async function claudeFenster() {
   feld.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); senden(false); } });
   oeffnen(h("div", { class: "claude" },
     h("div", { class: "d-kopf" }, h("h2", {}, "Claude"),
-      h("p", {}, "Claude arbeitet auf Martins Mac. Es bedient das CRM und die Bewerbungsordner. Es sendet nichts und reicht nichts ein.")),
-    h("ul", { class: "cl-liste", id: "clListe" }),
-    h("div", { class: "feld" }, feld),
-    h("div", { class: "d-aktionen" },
-      h("button", { class: "btn", type: "button", onclick: () => senden(false) }, "Senden"),
-      h("button", { class: "btn zweit", type: "button", title: "Claude vergisst das bisherige Gespräch", onclick: () => senden(true) }, "Als neues Gespräch senden"))));
+      h("p", {}, "Claude arbeitet auf Martins Mac. Es baut Entwürfe in den Bewerbungsordnern und bedient das CRM. Es sendet nichts und reicht nichts ein.")),
+    h("section", { class: "d-sek" }, h("h4", { class: "claude" }, "Bewerbungen"), h("ul", { class: "cl-schlange", id: "clSchlange" })),
+    h("section", { class: "d-sek" }, h("h4", {}, "Gespräch"),
+      h("ul", { class: "cl-liste", id: "clListe" }),
+      h("div", { class: "feld" }, feld),
+      h("div", { class: "d-aktionen" },
+        h("button", { class: "btn", type: "button", onclick: () => senden(false) }, "Senden"),
+        h("button", { class: "btn zweit", type: "button", title: "Claude vergisst das bisherige Gespräch", onclick: () => senden(true) }, "Als neues Gespräch senden")))));
+  CL.zeichen = null; // frisches Fenster: immer zeichnen
   await claudeAktualisieren();
 }
 
@@ -1423,9 +1713,16 @@ async function abrufStatus() {
   $("abrufText").textContent = laeuft ? (st.gesamt ? "Lädt " + st.fertig + " / " + st.gesamt : "Mac arbeitet") : "Aktualisieren";
   $("progress").hidden = !laeuft;
   $("progressBar").style.width = (st.gesamt ? (100 * st.fertig) / st.gesamt : 0) + "%";
-  $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : "");
+  // Online: ist Martins Mac aus, steht das hier, damit niemand auf einen Claude Lauf wartet, der erst später kommt
+  const macAus = S.netz && st.mac === false;
+  const seit = st.mac_t ? new Date(st.mac_t) : null;
+  const seitText = seit ? (seit.toDateString() === new Date().toDateString() ? "" : seit.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " ")
+    + seit.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
+  $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : macAus ? " aus" : "");
+  $("sync").title = !S.netz ? "" : st.mac ? "Martins Mac ist verbunden und erledigt Aufträge in 1 bis 2 Minuten" : seit ? "Martins Mac zuletzt erreichbar " + seitText + " Uhr" : "Martins Mac war noch nie verbunden";
   const zuletzt = S.daten && S.daten.zuletzt;
-  $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : zuletzt ? "Stand " + (zuletzt.slice(0, 10) === new Date().toLocaleDateString("sv-SE") ? "" : datum(zuletzt).slice(0, 6) + " ") + zuletzt.slice(11, 16) : "noch kein Abruf";
+  $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : macAus ? "Mac aus" + (seit ? " seit " + seitText : "")
+    : zuletzt ? "Stand " + (zuletzt.slice(0, 10) === new Date().toLocaleDateString("sv-SE") ? "" : datum(zuletzt).slice(0, 6) + " ") + zuletzt.slice(11, 16) : "noch kein Abruf";
   if (laeuft) {
     clearTimeout(abrufStatus.z);
     abrufStatus.z = setTimeout(async () => { abrufStatus.war = true; await abrufStatus(); }, S.netz ? 10000 : 1500);

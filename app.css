@@ -61,6 +61,7 @@ em { font-style: normal; color: var(--gruen); }
 .sync .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gruen); box-shadow: 0 0 8px var(--gruen-glow); }
 .sync.laeuft .dot { animation: blink 1s infinite; }
 .sync.fehler .dot { background: var(--rot); box-shadow: none; }
+.sync.aus .dot { background: var(--linie-2); box-shadow: none; }
 @keyframes blink { 50% { opacity: .3; } }
 .progress { position: absolute; left: 30px; right: 30px; bottom: -1px; height: 2px; border-radius: 2px; overflow: hidden; background: var(--linie); }
 .progress span { display: block; width: 0; height: 100%; background: var(--neon); box-shadow: 0 0 10px var(--gruen-glow); transition: width .4s; }
@@ -182,6 +183,24 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .fk.voll b { color: var(--gruen); }
 .fk.voll i em { background: var(--gruen); box-shadow: 0 0 8px var(--gruen-glow); }
 
+/* Automatik über den Bewerbungen: Schalter, Läufe heute und Wissen in 1 Zeile, auf dem Mobilgerät in 2 */
+.automatik { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 16px; background: var(--mulde); border: 1px solid var(--linie-2); }
+.automatik:empty { display: none; }
+.schalter { position: relative; width: 46px; height: 26px; border-radius: 13px; background: var(--linie-2); border: 1px solid var(--linie-2); transition: background .2s, border-color .2s, box-shadow .2s; }
+.schalter i { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--text-2); transition: transform .2s, background .2s; }
+.schalter.an { background: rgba(61,240,143,.25); border-color: var(--rand-stark); box-shadow: var(--ring-an); }
+.schalter.an i { transform: translateX(20px); background: var(--neon); box-shadow: 0 0 10px var(--gruen-glow); }
+.schalter:not(:disabled):hover { border-color: var(--rand-stark); }
+.schalter:disabled { opacity: .55; cursor: not-allowed; }
+.auto-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.auto-text b { font-size: 13.5px; font-weight: 650; }
+.auto-text small { font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
+.auto-zahl { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; padding: 4px 8px; border-radius: 10px; text-align: right; }
+button.auto-zahl:hover { background: rgba(61,240,143,.08); }
+.auto-zahl b { font-size: 16px; font-weight: 650; color: var(--neon); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.auto-zahl b.voll { color: var(--gelb); }
+.auto-zahl small { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+
 /* Bewerbungen: oben die Auswahl, darunter die gewählte Bewerbung mit ihren Spuren */
 .akten { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 /* Alle Bewerbungen sichtbar als gleich große Kacheln im selben 2 Spalten Raster wie die Punkte darunter */
@@ -194,6 +213,7 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .akte-tab i.ihr { color: #1d1500; background: var(--gelb); }
 .akte-tab i.claude { color: #02130a; background: var(--neon); }
 .akte-tab i.fertig { color: #02130a; background: var(--gruen); }
+.akte-tab .led { width: 7px; height: 7px; }
 .akte { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; border-radius: 18px; background: var(--mulde); border: 1px solid var(--linie-2); }
 .akte-kopf { display: flex; align-items: flex-start; gap: 14px; width: 100%; text-align: left; }
 .akte-titel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -208,6 +228,10 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .b-claude { background: repeating-linear-gradient(135deg, var(--neon) 0 6px, #1fae63 6px 12px); }
 .b-ihr { background: var(--gelb); }
 .balken-box { display: flex; flex-direction: column; gap: 14px; }
+/* Wie viel automatisch fertig ist (PRD 16): links groß die Zahl, rechts was nur ihr könnt */
+.auto-satz { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: 13px; color: var(--text-2); }
+.auto-satz b { font-size: 15px; font-weight: 700; color: var(--neon); font-variant-numeric: tabular-nums; }
+.auto-satz span { margin-left: auto; font-size: 11.5px; font-weight: 650; color: var(--gelb); }
 .spur { display: flex; flex-direction: column; gap: 8px; }
 .spur h5 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
 .spur h5 .ikon { font-size: 14px; }
@@ -230,9 +254,17 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .pchip.ihr:hover { color: var(--gelb); border-color: var(--gelb); }
 .pchip.fertig { color: var(--text-2); border-color: var(--linie-2); background: transparent; }
 .pchip.fertig .ikon { color: var(--gruen); }
+/* Stand bei Claude an Punkt und Auftrag: wartet, baut, Fehler */
+.cl-marke { flex: none; padding: 2px 7px; border-radius: 8px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--neon); border: 1px solid var(--rand-stark); }
+.cl-marke.st-laeuft { color: #02130a; background: var(--neon); box-shadow: 0 0 10px var(--gruen-glow); }
+.cl-marke.st-fehler { color: var(--rot); border-color: rgba(255,107,107,.45); background: var(--rot-weich); }
+.cl-marke.st-fertig { color: var(--gruen); border-color: var(--rand-2); }
+.cl-marke.st-zurueck, .cl-marke.st-uebersprungen { color: var(--text-3); border-color: var(--linie-2); }
 .spur-knopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
 .spur-knopf small { font-size: 11.5px; color: var(--text-3); }
 .claude-laeuft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border-radius: 14px; background: rgba(61,240,143,.08); border: 1px solid var(--rand-2); font-size: 13px; }
+.cl-text { flex: 1; min-width: 0; line-height: 1.5; white-space: pre-line; }
+.claude-laeuft small { font-size: 11.5px; color: var(--text-3); }
 .akte-hinweis { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .akte-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; padding-top: 4px; }
 .akte-leer { margin: 0; padding: 28px 20px; border-radius: 18px; text-align: center; font-size: 13.5px; line-height: 1.6; color: var(--text-2); border: 1px dashed var(--rand); }
@@ -380,6 +412,14 @@ button.chip:hover { border-color: var(--rand-stark); }
 .stand > p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
 .stand-aktion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
 .stand-aktion > form, .stand-aktion > .fehlt-felder { flex: 1 1 100%; }
+/* Wunsch an Claude: Feld und 1 Knopf, im Stand und unter „Neu machen lassen“ */
+.wunsch { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.wunsch textarea { width: 100%; min-height: 66px; padding: 10px 13px; border-radius: 12px; outline: 0; font-size: 13.5px; line-height: 1.55; resize: vertical; border: 1px solid var(--linie-2); background: rgba(3,8,6,.6); transition: border-color .2s, box-shadow .2s; }
+.wunsch textarea:focus { border-color: var(--rand-stark); box-shadow: 0 0 0 3px var(--gruen-weich); }
+.neu-machen .wunsch { margin-top: 12px; }
+.grundlage { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.grundlage .ikon { flex: none; margin-top: 2px; font-size: 14px; color: var(--gruen); }
+.versteckt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .fehlt-felder .feld { margin-bottom: 8px; }
 .fehlt-felder .hinweis { margin: 0; }
 .textlink.wieder { margin-top: 18px; }
@@ -502,6 +542,24 @@ button.chip:hover { border-color: var(--rand-stark); }
 .cl-schritte { margin: 0; padding: 0 0 0 18px; font-size: 11.5px; line-height: 1.5; color: var(--text-3); }
 .cl small { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-3); }
 .cl small .x { font-size: 11px; font-weight: 650; color: var(--rot); }
+/* Aufträge an Claude je Bewerbung: was baut, was wartet, was zuletzt fertig wurde */
+.cl-schlange { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.cl-a-stand { font-size: 12px; color: var(--text-3); }
+.cl-a-titel { margin-top: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+.cl-auftrag { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--linie-2); background: var(--mulde); }
+.cl-auftrag.st-laeuft { border-color: var(--rand-stark); background: rgba(61,240,143,.06); }
+.cl-auftrag.st-wartet { border-color: var(--rand-2); }
+.cl-a-kopf { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cl-a-punkt { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+button.cl-a-punkt:hover { color: var(--neon); }
+.cl-a-kopf .x { flex: none; font-size: 11px; font-weight: 650; color: var(--rot); }
+.cl-auftrag small { font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.cl-wunsch, .cl-grund { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+.cl-auftrag.st-fehler .cl-grund { color: var(--rot); }
+
+/* Wissen: geprüfte Texte früherer Bewerbungen im Fenster Firma */
+.wissen-text { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
+.btn.sicher { color: var(--rot); border-color: rgba(255,107,107,.5); }
 
 /* Firma */
 .firma-stand { margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--gruen); }
@@ -572,7 +630,7 @@ body.mitarbeiter .geld { visibility: hidden; }
   .logo small { font-size: 8.5px; letter-spacing: .18em; }
   .vorgabe { order: 5; flex: 1 1 100%; max-width: none; height: 44px; }
   .sync { order: 6; flex: 1 1 100%; display: none; padding-left: 4px; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
-  .sync.laeuft, .sync.fehler { display: flex; }
+  .sync.laeuft, .sync.fehler, .sync.aus { display: flex; }
   .ich { order: 4; gap: 8px; }
   .progress { left: 18px; right: 18px; }
   main.wrap { padding-top: 14px; }
@@ -616,6 +674,10 @@ body.mitarbeiter .geld { visibility: hidden; }
   .akte-kopf .frist { text-align: left; }
   .akte-reiter { gap: 6px; }
   .akte-tab { height: 38px; padding: 0 6px 0 11px; font-size: 12px; }
+  .automatik { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); padding: 12px; }
+  .auto-text { grid-column: 2 / -1; }
+  .automatik > :nth-child(3) { grid-column: 2; }
+  .auto-zahl { align-items: flex-start; padding: 2px 0; text-align: left; }
   .pchips { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .pchip { height: 48px; }
   .card { padding: 4px 12px 12px; border-radius: 20px; }
