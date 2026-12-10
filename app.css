@@ -268,6 +268,10 @@ button.auto-zahl:hover { background: rgba(61,240,143,.08); }
 .claude-laeuft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border-radius: 14px; background: rgba(61,240,143,.08); border: 1px solid var(--rand-2); font-size: 13px; }
 .cl-text { flex: 1; min-width: 0; line-height: 1.5; white-space: pre-line; }
 .claude-laeuft small { font-size: 11.5px; color: var(--text-3); }
+/* Haken: Claude hat angenommen oder ist fertig, jeweils mit Uhrzeit */
+.claude-laeuft > .ikon, .cl-fertig > .ikon { font-size: 16px; color: var(--neon); }
+.cl-fertig { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--linie-2); font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-line; }
+.cl-fertig > .ikon { margin-top: 2px; }
 .akte-hinweis { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .akte-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; padding-top: 4px; }
 .akte-leer { margin: 0; padding: 28px 20px; border-radius: 18px; text-align: center; font-size: 13.5px; line-height: 1.6; color: var(--text-2); border: 1px dashed var(--rand); }
@@ -599,6 +603,10 @@ button.cl-a-punkt:hover { color: var(--neon); }
 .team { list-style: none; margin: 0; padding: 0; }
 .team li { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--linie); }
 .team code, .hinweis code { word-break: break-all; user-select: all; color: var(--text); }
+/* Eigener Mac als Claude Station: 4 Schritte, Befehl und Schlüssel zum Kopieren */
+.schritte { display: grid; gap: 14px; margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.schritte li { display: grid; gap: 8px; justify-items: start; }
+.schritte code { display: block; box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5; word-break: break-all; user-select: all; color: var(--text); background: rgba(3,8,6,.6); border: 1px solid var(--linie-2); }
 body.mitarbeiter .nur-admin, body.netz .nur-lokal { display: none; }
 body.mitarbeiter .geld { visibility: hidden; }
 

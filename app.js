@@ -164,11 +164,13 @@ async function team() {
   const info = h("p", { class: "hinweis" });
   const name = h("input", { placeholder: "Name", maxlength: "40" }), mail = h("input", { type: "email", placeholder: "Mail" });
   // Rechte prüft der Server, die Ansicht blendet nur aus. Jeder Admin steht gleich als „Admin“ da.
-  const hyper = S.ich.hyper === true;
-  const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), hyper ? h("option", { value: "admin" }, "Admin") : null);
-  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" || n.hyper ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
-    n.mail === S.ich.mail || n.hyper || (n.rolle === "admin" && !hyper) ? null : h("span", { class: "d-aktionen" },
-      hyper ? h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin") : null,
+  const admins = darf("admins");
+  const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), admins ? h("option", { value: "admin" }, "Admin") : null);
+  // mac: letzte Meldung der eigenen Claude Station (PRD 17), 0 heißt verbunden, aber noch nie gemeldet
+  const macInfo = (n) => n.mac == null ? "" : n.mac ? " · Mac verbunden, zuletzt " + uhrzeit(n.mac) : " · Mac wird verbunden";
+  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt", macInfo(n),
+    n.mail === S.ich.mail || (n.rolle === "admin" && !admins) ? null : h("span", { class: "d-aktionen" },
+      admins ? h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin") : null,
       h("button", { class: "btn zweit", type: "button", onclick: async () => linkZeigen((await api("/api/v1/nutzer", { mail: n.mail, link: true })).link) }, "Passwort Link"),
       h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, aktiv: !n.aktiv }); team(); } }, n.aktiv ? "Sperren" : "Freigeben")));
   oeffnen(h("div", {},
@@ -180,9 +182,71 @@ async function team() {
     } }, h("h4", {}, "Person einladen"), h("div", { class: "feld" }, name), h("div", { class: "feld" }, mail), h("div", { class: "feld" }, rolle),
       h("button", { class: "btn", type: "submit" }, "Einladen")),
     info,
-    hyper ? h("div", { class: "d-sek" }, h("h4", {}, "Mac verbinden"),
-      h("p", { class: "hinweis" }, "Ein Mac mit dem CRM Server holt neue Aufträge und prüft Unterlagen. Den Schlüssel einmal in data/abgleich.json eintragen."),
+    stationTeil(),
+    darf("mac") ? h("div", { class: "d-sek" }, h("h4", {}, "Mac mit dem CRM Server"),
+      h("p", { class: "hinweis" }, "Er holt neue Aufträge und prüft Unterlagen. Den Schlüssel einmal in data/abgleich.json eintragen."),
       h("button", { class: "btn zweit", type: "button", onclick: async () => { const r = await api("/api/v1/schluessel", {}); info.replaceChildren("Schlüssel, wird nur jetzt angezeigt: ", h("code", {}, r.schluessel)); } }, "Schlüssel erzeugen")) : null));
+}
+// Rechte, die nur v1/ich nennt (darf). Am Mac gilt alles.
+const darf = (recht) => !S.netz || !!(S.ich && S.ich.darf && S.ich.darf.includes(recht));
+// Uhrzeit für Meldungen: heute „14:32 Uhr“, sonst „09.12. 14:32 Uhr“. t: Millisekunden oder Ortszeit wie „2026-12-10T14:32:05“
+const uhrzeit = (t) => {
+  const d = new Date(typeof t === "string" ? t.slice(0, 19) : t);
+  if (!t || isNaN(d)) return "";
+  return (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " ")
+    + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+};
+// „um 14:32 Uhr“, an einem anderen Tag „am 09.12. um 14:32 Uhr“
+const wann = (t) => { const u = uhrzeit(t); return !u ? "" : /^\d\d\.\d\d\. /.test(u) ? "am " + u.replace(" ", " um ") : "um " + u; };
+// Befehl fürs Terminal: sucht das Einrichten in OneDrive, die Ausführungsrechte einer Datei überträgt OneDrive nicht
+const STATION_BEFEHL = "f=\"$(find ~/Library/CloudStorage -maxdepth 7 -name mac_verbinden.sh -path '*03 CRM DATEN*' 2>/dev/null | head -1)\"; "
+  + "if [ -n \"$f\" ]; then bash \"$f\"; else echo \"Der Ordner AUSSCHREIBUNGEN fehlt in OneDrive auf diesem Mac\"; fi";
+const kopierKnopf = (text, was) => h("button", { class: "btn zweit", type: "button", onclick: () => navigator.clipboard?.writeText(text).then(() => toast(was + " kopiert."), () => toast("Bitte von Hand markieren und kopieren.")) }, "Kopieren");
+// Eigener Mac als Claude Station (PRD 17, Martin 10.12.2026: „dass jeder lokal sein Claude connecten kann“). Nur online, nur für
+// Admins und nicht für den Mac mit dem CRM Server, der baut ohnehin.
+function stationTeil() {
+  if (!S.netz || !netzKann("station") || S.ich.rolle !== "admin" || S.ich.hauptmac) return null;
+  const st = S.ich.station, box = h("div", { class: "d-sek station" });
+  const neuLaden = async () => { S.ich = await api("/api/v1/ich"); box.replaceWith(stationTeil() || h("div")); };
+  const verbinden = async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api("/api/v1/station/schluessel", {});
+      S.ich.station = { t: 0, heute: 0 };
+      box.replaceChildren(h("h4", { class: "claude" }, "Claude auf meinem Mac"), h("ol", { class: "schritte" },
+        h("li", {}, "Terminal öffnen: Programme, Dienstprogramme, Terminal."),
+        h("li", {}, "Diesen Befehl einfügen und Enter drücken:", h("code", {}, STATION_BEFEHL), kopierKnopf(STATION_BEFEHL, "Befehl")),
+        h("li", {}, "Fragt das Terminal nach dem Schlüssel, diesen einfügen. Er wird nur jetzt angezeigt:", h("code", {}, r.schluessel), kopierKnopf(r.schluessel, "Schlüssel")),
+        h("li", {}, "macOS fragt einmal, ob „Plumplori CRM Station“ auf OneDrive zugreifen darf: Erlauben.")),
+      h("p", { class: "hinweis" }, "Dafür braucht dein Mac OneDrive mit dem Ordner AUSSCHREIBUNGEN und Claude Code mit deinem Konto.\nSobald dein Mac sich meldet, steht hier „Mac verbunden“."));
+      warten(0);
+    } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+  };
+  // Nach dem Einrichten meldet sich die Station: dann gleich „Mac verbunden“ zeigen, höchstens 15 Minuten lang nachsehen
+  const warten = (n) => setTimeout(async () => {
+    if (!box.isConnected || n > 60) return;
+    const ich = await api("/api/v1/ich").catch(() => null);
+    if (ich && ich.station && ich.station.t) { S.ich = ich; toast("Dein Mac ist verbunden. Claude baut deine Klicks ab jetzt dort."); return box.replaceWith(stationTeil() || h("div")); }
+    warten(n + 1);
+  }, 15000);
+  const trennen = async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      await api("/api/v1/station/schluessel", { trennen: true });
+      toast("Getrennt. Claude baut deine Klicks wieder auf " + macWort(macName(null), true) + ".");
+      await neuLaden();
+    } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+  };
+  const an = st && st.t && Date.now() - st.t < 150000;
+  box.append(h("h4", { class: "claude" }, "Claude auf meinem Mac"),
+    h("p", { class: "hinweis" }, !st ? "Verbindest du deinen Mac, baut Claude deine Klicks dort mit deinem eigenen Claude Konto.\nIst er aus, baut wie bisher " + macWort(macName(null), false) + "."
+      : !st.t ? "Dein Mac wird verbunden.\nSobald er sich meldet, baut Claude deine Klicks dort."
+      : (an ? "Mac verbunden und an. " : "Mac verbunden, zuletzt " + uhrzeit(st.t) + ". ") + (st.heute ? st.heute + (st.heute === 1 ? " Lauf" : " Läufe") + " heute.\n" : "\n")
+        + "Ist er aus, baut " + macWort(macName(null), false) + "."),
+    h("div", { class: "d-aktionen" },
+      h("button", { class: st ? "btn zweit" : "btn", type: "button", onclick: verbinden }, st ? "Neu einrichten" : "Meinen Mac verbinden"),
+      st ? h("button", { class: "btn zweit", type: "button", onclick: trennen }, "Verbindung trennen") : null));
+  return box;
 }
 async function konto() {
   // Der Mac Server läuft nur unter 127.0.0.1 und kennt keine Konten: dort nicht erst fragen (sonst 1 Fehler 404 in der Konsole)
@@ -478,6 +542,18 @@ const auftragZu = (k, p) => ((k.claude && k.claude.auftraege) || []).find((o) =>
 const offenBeiClaude = (o) => !!o && (o.stand === "wartet" || o.stand === "laeuft");
 const claudeDran = (k) => laeuft(k) || ((k.claude && k.claude.auftraege) || []).some(offenBeiClaude);
 const CL_MARKE = { wartet: "wartet", laeuft: "baut", fehler: "Fehler" };
+// Auf welchem Mac Claude baut (PRD 17): mac im Auftrag nennt den Admin, auf dessen eigenem Mac er läuft, leer heißt der Mac
+// mit dem CRM Server (Name aus v1/status). „Léons Mac“, „Klaus’ Mac“, der eigene heißt „dein Mac“ oder „deinem Mac“.
+const macVon = (name) => name + (/[sxzß]$/i.test(name) ? "’" : "s") + " Mac";
+const macName = (o) => (o && o.mac) || S.macWer || "Martin";
+const macWort = (name, dativ) => S.ich && S.ich.name === name ? (dativ ? "deinem Mac" : "dein Mac") : macVon(name);
+const gross = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const startetText = (o) => "Claude startet auf " + macWort(macName(o), true) + " in 1 bis 2 Minuten.";
+// Online in jeder Zeile, welcher Mac (PRD 17): „ auf Martins Mac“, „ auf deinem Mac“
+const aufMac = (o) => S.netz ? " auf " + macWort(macName(o), true) : "";
+// Wann Claude einen Auftrag angenommen hat: der Mac mit dem CRM Server legt ihn an (nr > 0, zeit), eine Station nimmt ihn
+// (angenommen). Bis dahin ist er nur gesendet (zeit).
+const angenommenUm = (o) => !o ? "" : o.nr > 0 ? o.zeit || "" : o.angenommen || "";
 // Wer einen Punkt erledigen kann. Der Server liefert kann, der Stand im Netz erst nach dem Neustart des Mac Servers:
 // bis dahin grob wie auf dem Server ableiten (ohne Gruppe, die ins Netz nicht mitgeht)
 const MENSCH_PUNKTE = new Set(["Preis eintragen", "Unterschreiben", "Vergabeunterlagen holen", "Angebot einreichen"]);
@@ -488,9 +564,17 @@ function automatisch(k) {
   return { fertig: auto.filter((p) => (p.erledigt || p.status === "entwurf") && p.herkunft !== "hand").length, von: auto.length,
     euch: k.punkte.filter((p) => kannVon(p) === "mensch" && !p.erledigt).length };
 }
+// Martin 10.12.2026: „von 12 Unterlagen sind jetzt 8 oder 9 schon automatisch ausgefüllt worden, kümmere dich bitte um die
+// letzten 2 oder 3“. Rechts, was noch offen ist und wer es macht.
 const autoSatz = (k) => {
-  const a = automatisch(k);
-  return a.von ? h("p", { class: "auto-satz" }, h("b", {}, a.fertig + " von " + a.von), " automatisch erledigt", a.euch ? h("span", {}, a.euch + " nur für euch") : null) : null;
+  const a = automatisch(k), z = zaehlen(k.punkte), n = k.punkte.length;
+  const euch = z.ihr === 1 ? "1 braucht euch" : z.ihr + " brauchen euch", zu = claudeGesperrt(k);
+  const rest = zu && (z.claude || z.ihr) ? zu + "."
+    : z.claude && z.ihr ? z.claude + " kann Claude ausfüllen, " + euch + "."
+    : z.claude ? (z.claude === 1 ? "Den letzten kann Claude ausfüllen." : "Die letzten " + z.claude + " kann Claude ausfüllen.")
+    : z.ihr ? (z.ihr === 1 ? "Kümmert euch um den letzten." : "Kümmert euch um die letzten " + z.ihr + ".") : "";
+  return n ? h("p", { class: "auto-satz" }, h("b", {}, a.fertig + " von " + n),
+    (a.fertig === 1 ? " Punkten ist" : " Punkten sind") + (a.fertig ? " schon" : "") + " automatisch erledigt.", rest ? h("span", {}, rest) : null) : null;
 };
 // Namen aus Dateinamen lesbar machen (Martin 10.12.2026): Formulare der Vergabehandbücher heißen wie ihr Inhalt statt
 // „VVB 124_LD ... 07-2019 - Fassung 2022“, dazu Umlaute statt ae und keine Unterstriche oder Bindestriche
@@ -513,6 +597,14 @@ function fristVon(k, a) {
   if (!f || (a && a.frist)) return a || { frist: f };
   const tage = Math.round((new Date(f.slice(0, 10) + "T12:00") - new Date(new Date().toISOString().slice(0, 10) + "T12:00")) / 864e5);
   return Object.assign({}, a, { frist: f, frist_tage: tage });
+}
+// Abgesagt, verworfen oder Frist vorbei: dafür baut Claude nichts, es gibt keinen Knopf (Martin 10.12.2026: keine Tokens für
+// Anfragen, „die wir am Ende eh nicht einreichen“). Dieselbe Regel prüft der Mac (auftraege.gesperrt), die spätere Frist zählt.
+function claudeGesperrt(k) {
+  const a = auftragVon(k.id) || {}, f = [a.frist, k.frist_unterlagen].map((x) => String(x || "").slice(0, 10)).sort().pop();
+  const grund = a.stufe === "absage" ? "Abgesagt" : a.stufe === "verworfen" ? "Verworfen"
+    : f && f < new Date().toLocaleDateString("sv-SE") ? "Frist vorbei" : "";
+  return grund ? grund + ", Claude baut hier nichts mehr" : "";
 }
 
 // 1 Satz je Punkt: was ist das überhaupt? (Martin 10.12.2026: „Ich habe keine Ahnung, was das sein soll“)
@@ -545,21 +637,35 @@ function fortschritt(k, z) {
   h("div", { class: "auto-zahlen" },
     zahl("fertig", z.fertig, "Fertig", "von " + n + " Punkten", ["fertig"]),
     zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + (z.entwurf === 1 ? " Entwurf" : " Entwürfe") + " zum Prüfen"
+      : claudeGesperrt(k) ? "baut hier nichts mehr"
       : S.daten && S.daten.automatik && S.daten.automatik.an ? "baut von selbst"
       // Online ohne Claude Knopf (Netzfunktion noch ohne „claude“) gibt es hier keinen Knopf, gebaut wird an Martins Mac
       : S.netz && !netzKann("claude") ? "baut an Martins Mac" : "baut auf Knopfdruck", ["claude", "entwurf"]),
     zahl("ihr", z.ihr, "Braucht euch", "offen bei euch", ["ihr"]))];
 }
-// Was Claude in dieser Bewerbung gerade tut: baut (mit Punkt) oder wartet (Martins Mac arbeitet 1 Lauf nach dem anderen ab)
+// Was Claude in dieser Bewerbung gerade tut, immer mit Uhrzeit: gesendet, angenommen (mit Haken), baut seit. Martin 10.12.2026:
+// bestätigt „mit einer Uhrzeit, … damit ich auch klar das Signal habe, hey, Claude hat diesen Auftrag angenommen“
 function claudeStatus(k) {
   const c = k.claude || {}, au = c.auftraege || [];
-  const bauen = au.filter((o) => o.stand === "laeuft").map((o) => o.punkt), warten = au.filter((o) => o.stand === "wartet").length;
-  const name = (l) => l.length === 1 ? "„" + anzeigeName(l[0]) + "“" : l.length + " Punkte";
-  const text = bauen.length ? "Claude baut gerade " + name(bauen) + "." : c.laeuft ? "Claude baut gerade " + (c.punkt ? name([c.punkt]) : "alle baubaren Punkte") + "."
-    : (warten === 1 ? "1 Punkt wartet" : warten + " Punkte warten") + " auf Claude." + (S.netz ? "\nMartins Mac startet Claude in 1 bis 2 Minuten." : "");
-  return h("div", { class: "claude-laeuft" }, h("span", { class: "led" + (bauen.length || c.laeuft ? " laeuft" : "") }), h("span", { class: "cl-text" }, text),
-    bauen.length && warten ? h("small", {}, warten + " danach") : null,
+  const bauen = au.filter((o) => o.stand === "laeuft"), warten = au.filter((o) => o.stand === "wartet"), an = warten.filter(angenommenUm);
+  const name = (l) => l.length === 1 ? "„" + anzeigeName(l[0].punkt) + "“" : l.length + " Punkte";
+  const gesendet = warten[0] && warten[0].zeit ? " " + wann(warten[0].zeit) : "";
+  const text = bauen.length ? "Claude baut " + (bauen[0].start ? "seit " + uhrzeit(bauen[0].start) + " " : "gerade ") + name(bauen) + aufMac(bauen[0]) + "."
+    : c.laeuft ? "Claude baut gerade " + (c.punkt ? name([{ punkt: c.punkt }]) : "alle baubaren Punkte") + "."
+    : an.length ? "Claude hat " + name(an) + " " + wann(angenommenUm(an[0])) + aufMac(an[0]) + " angenommen.\nDer Lauf startet, sobald Claude frei ist."
+    : "Gesendet" + gesendet + ": " + name(warten) + "." + (S.netz ? "\n" + startetText(warten[0]) : "");
+  const zeichen = bauen.length || c.laeuft ? h("span", { class: "led laeuft" }) : an.length ? ikon("haken") : h("span", { class: "led" });
+  return h("div", { class: "claude-laeuft" }, zeichen, h("span", { class: "cl-text" }, text),
+    bauen.length && warten.length ? h("small", {}, warten.length + " danach") : null,
     h("button", { class: "textlink nur-lokal", type: "button", onclick: claudeFenster }, "Zusehen", ikon("pfeil")));
+}
+// Nach dem Lauf: wann Claude zuletzt fertig war und wie viele Entwürfe auf eure Prüfung warten
+function letzterLauf(k) {
+  const o = ((k.claude && k.claude.auftraege) || []).filter((x) => x.stand === "fertig" && x.ende).sort((x, y) => String(y.ende).localeCompare(String(x.ende)))[0];
+  if (!o) return null;
+  const e = zaehlen(k.punkte).entwurf;
+  return h("p", { class: "cl-fertig" }, ikon("haken"), h("span", {}, "Claude war " + wann(o.ende) + aufMac(o) + " fertig."
+    + (e ? "\n" + (e === 1 ? "1 Entwurf wartet" : e + " Entwürfe warten") + " auf eure Prüfung." : "")));
 }
 
 // Automatik (Martin 10.12.2026: „automatisiere so weit, wie es geht“): an heißt, nach jedem Ausfüllen baut Claude alles Baubare
@@ -569,9 +675,8 @@ function automatikZeile() {
   if (!box) return;
   // Online erst, wenn die Netzfunktion die Automatik kennt
   if (!au || (S.netz && !netzKann("automatik"))) return box.replaceChildren();
-  const darf = !S.netz || !!(S.ich && S.ich.hyper === true);
   const wissen = S.daten.wissen || 0;
-  const schalter = !darf ? h("i", { class: "auto-punkt" + (au.an ? " an" : ""), "aria-hidden": "true" })
+  const schalter = !darf("automatik") ? h("i", { class: "auto-punkt" + (au.an ? " an" : ""), "aria-hidden": "true" })
     : h("button", { class: "schalter" + (au.an ? " an" : ""), type: "button", role: "switch", "aria-checked": String(!!au.an),
     "aria-label": "Automatik", title: au.an ? "Automatik ausschalten" : "Automatik einschalten",
     onclick: async () => {
@@ -621,7 +726,8 @@ function akten() {
   if (!reihe.some((k) => k.id === S.akte)) S.akte = reihe[0].id;
   const reiter = h("div", { class: "akte-reiter", role: "tablist", "aria-label": "Bewerbungen" }, reihe.map((k) => {
     const zk = zaehlen(k.punkte);
-    const marke = !k.geladen ? h("i", { class: "ihr", title: "Vergabeunterlagen fehlen" }, "!")
+    // Abgesagt, verworfen oder Frist vorbei: kein Zähler, dort ist nichts mehr zu tun
+    const marke = claudeGesperrt(k) ? null : !k.geladen ? h("i", { class: "ihr", title: "Vergabeunterlagen fehlen" }, "!")
       : zk.ihr ? h("i", { class: "ihr", title: zk.ihr + " braucht euch" }, zk.ihr)
       : zk.claude + zk.entwurf ? h("i", { class: "claude", title: "Claude ist dran" }, zk.claude + zk.entwurf)
       : h("i", { class: "fertig", title: "Alles fertig" }, ikon("haken"));
@@ -662,7 +768,7 @@ const pchip = (k, p) => {
 const nochZuBauen = (k) => k.punkte.filter((p) => spur(p) === "claude" && !offenBeiClaude(auftragZu(k, p)));
 const allesKnopf = (k, klein) => {
   const n = nochZuBauen(k).length;
-  return n && netzKann("claude") ? h("button", { class: "btn nur-admin" + (klein ? " klein" : ""), type: "button", onclick: () => claudeBauen(k.id) },
+  return n && netzKann("claude") && !claudeGesperrt(k) ? h("button", { class: "btn nur-admin" + (klein ? " klein" : ""), type: "button", onclick: () => claudeBauen(k.id) },
     ikon("funke"), n === 1 ? "Claude baut den Punkt" : "Claude macht alle " + n + " fertig") : null;
 };
 
@@ -678,15 +784,16 @@ function akteKarte(k) {
       a || k.frist_unterlagen ? fristZelle(fristVon(k, a)) : null),
     k.punkte.length ? autoSatz(k) : null,
     k.punkte.length ? fortschritt(k, z) : null,
+    // Oben in der Übersicht der Bewerbung (Martin 10.12.2026): was Claude gerade tut, mit Uhrzeit, dazu der Knopf mit der Zahl
+    // offener Punkte. Claude baut nur auf diesen Klick (Automatik aus), sonst steht da, wann Claude zuletzt fertig war.
     claudeDran(k) ? claudeStatus(k) : null,
+    knopf ? h("div", { class: "spur-knopf nur-admin" }, knopf, h("small", {}, S.daten && S.daten.automatik && S.daten.automatik.an
+      ? "Claude legt Entwürfe zum Prüfen ab." : "Claude baut nur auf Klick und legt Entwürfe zum Prüfen ab.")) : claudeDran(k) ? null : letzterLauf(k),
     // Leere Bewerbung: statt 1 Punkt mit Ablagefeld gleich erklären, warum die Unterlagen fehlen und wie ihr sie holt
-    k.geladen ? [block("entwurf"),
-      block("claude", knopf ? h("div", { class: "spur-knopf" }, knopf, h("small", {}, "Claude legt Entwürfe ab, ihr prüft sie hier.")) : null),
-      block("ihr"),
-      block("fertig")] : unterlagenFehlen(k),
+    k.geladen ? [block("entwurf"), block("claude"), block("ihr"), block("fertig")] : unterlagenFehlen(k),
     h("div", { class: "akte-fuss" },
       h("button", { class: "btn zweit klein", type: "button", onclick: () => akteFenster(k.id) }, "Alle Punkte und Notizen"),
-      k.geladen && netzKann("claude") ? h("button", { class: "btn zweit klein nur-admin", type: "button", onclick: () => akteFenster(k.id, true) }, ikon("funke"), "Anfrage an Claude") : null,
+      k.geladen && netzKann("claude") && !claudeGesperrt(k) ? h("button", { class: "btn zweit klein nur-admin", type: "button", onclick: () => akteFenster(k.id, true) }, ikon("funke"), "Anfrage an Claude") : null,
       h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner"),
       k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null));
 }
@@ -813,7 +920,7 @@ function akteInhalt(k, a) {
 /* Anfrage an Claude (Martin 10.12.2026): ein freier Wunsch wird ein eigener Punkt der Bewerbung, Claude legt dazu einen
    Entwurf ab. Am Mac und online, Claude startet ohne 2. Freigabe. */
 function anfrageForm(k) {
-  if (!netzKann("claude")) return null;
+  if (!netzKann("claude") || claudeGesperrt(k)) return null;
   const feld = h("textarea", { id: "anfrage-text", maxlength: "2000", rows: "3", placeholder: "Zum Beispiel: Bieterfrage zur Abgabefrist, ob 1 Woche Verlängerung möglich ist" });
   const knopf = h("button", { class: "btn", type: "submit" }, ikon("funke"), "An Claude");
   return h("form", { class: "d-sek anfrage nur-admin", onsubmit: async (e) => {
@@ -891,6 +998,7 @@ function punktFenster(id, name) {
 
 // Wunsch an Claude: optionales Feld und 1 Knopf. bauen für einen neuen Punkt, neu für einen Entwurf oder einen fertigen Punkt.
 function wunschForm(k, p, text, art, zweit) {
+  if (claudeGesperrt(k)) return h("p", { class: "hinweis" }, claudeGesperrt(k) + ".");
   const id = "wunsch-" + art;
   const feld = h("textarea", { id, maxlength: "2000", rows: "2", placeholder: art === "neu" ? "Was soll besser werden? Zum Beispiel kürzer, mit Bezug auf Anforderung 4"
     : "Optional: was Claude beachten soll" });
@@ -905,30 +1013,40 @@ function wunschForm(k, p, text, art, zweit) {
 // Worauf Claudes Entwurf aufbaut: geprüfte Texte früherer Bewerbungen aus der Wissensbasis
 const grundlageZeile = (p) => p.grundlage && p.grundlage.length ? h("p", { class: "grundlage" }, ikon("haken"), "Aufgebaut auf geprüften Texten: ",
   p.grundlage.map((g) => "„" + anzeigeName(g.punkt) + "“" + (g.akte ? " aus " + g.akte : "")).join(", ")) : null;
-// Offenen Auftrag stoppen oder zurückziehen. Nur echte Aufträge (nr > 0), online steht bis zum Abgleich ein Platzhalter mit nr 0.
-// Am Mac sofort erledigt, online setzt es Martins Mac beim nächsten Abgleich um
-const zurueckText = (lief, r) => !S.netz ? (lief ? "Claude ist gestoppt." : "Zurückgezogen.")
-  : r && r.mac === false ? (lief ? "Claude wird gestoppt, sobald Martins Mac wieder an ist." : "Zurückgezogen. Martins Mac nimmt den Auftrag heraus, sobald er wieder an ist.")
-  : lief ? "Claude wird gestoppt. Martins Mac hält den Lauf in 1 bis 2 Minuten an." : "Zurückgezogen. Martins Mac nimmt den Auftrag in 1 bis 2 Minuten heraus.";
-const zurueckKnopf = (o) => offenBeiClaude(o) && o.nr > 0 && netzKann("claude") ? h("button", { class: "btn zweit nur-admin", type: "button", onclick: async (e) => {
+// Offenen Auftrag stoppen oder zurückziehen: Aufträge des Mac mit dem CRM Server über nr, die einer Station über schluessel.
+// Online steht bis zum Abgleich ein Platzhalter mit nr 0 ohne schluessel, der hat keinen Knopf.
+// Am Mac sofort erledigt, online beim nächsten Takt des Mac, der den Auftrag baut
+const zurueckText = (lief, r, o) => {
+  if (!S.netz) return lief ? "Claude ist gestoppt." : "Zurückgezogen.";
+  const wer = macWort(macName(o), false);
+  if (o && o.schluessel && !lief) return "Zurückgezogen.";
+  if (r && r.mac === false) return lief ? "Claude wird gestoppt, sobald " + wer + " wieder an ist." : "Zurückgezogen. " + gross(wer) + " nimmt den Auftrag heraus, sobald er wieder an ist.";
+  return lief ? "Claude wird gestoppt. " + gross(wer) + " hält den Lauf in 1 bis 2 Minuten an." : "Zurückgezogen. " + gross(wer) + " nimmt den Auftrag in 1 bis 2 Minuten heraus.";
+};
+const zurueckKnopf = (o) => offenBeiClaude(o) && (o.nr > 0 || (S.netz && o.schluessel)) && netzKann("claude") ? h("button", { class: "btn zweit nur-admin", type: "button", onclick: async (e) => {
   e.currentTarget.disabled = true;
-  const r = await akteAktion(S.netz ? "/api/v1/claude/zurueck" : "/api/v1/claude/auftrag", S.netz ? { nr: o.nr } : { zurueck: o.nr });
+  const r = await akteAktion(S.netz ? "/api/v1/claude/zurueck" : "/api/v1/claude/auftrag", S.netz ? (o.nr > 0 ? { nr: o.nr } : { schluessel: o.schluessel }) : { zurueck: o.nr });
   if (!r) return;
-  toast(zurueckText(o.stand === "laeuft", r));
+  toast(zurueckText(o.stand === "laeuft", r, o));
   if (!S.netz) aktenNeu();
 } }, o.stand === "laeuft" ? "Stoppen" : "Zurückziehen") : null;
 
 // Stand bei Claude für 1 Punkt: wartet oder baut (mit Zurückziehen), Fehler mit Grund, sonst der Knopf
 function claudeKarte(k, p, s, o) {
   if (!netzKann("claude")) return standKarte(s, STAND_TITEL[s], (p.hinweis ? p.hinweis + "\n" : "") + "Claude baut das im Dashboard auf Martins Mac.");
-  if (offenBeiClaude(o))
-    return standKarte("claude", o.stand === "laeuft" ? "Claude baut das gerade" : "Wartet auf Claude",
-      (o.von ? "Angestoßen von " + o.von + (o.zeit ? " um " + o.zeit.slice(11, 16) + " Uhr" : "") + "." : "")
-        + (o.stand === "laeuft" ? "\nDer Entwurf erscheint hier, sobald er fertig ist." : S.netz ? "\nMartins Mac startet Claude in 1 bis 2 Minuten." : "\nClaude baut 1 Bewerbung nach der anderen."), zurueckKnopf(o));
+  if (offenBeiClaude(o)) {
+    // Gesendet (wer, wann), angenommen (wann, welcher Mac), baut seit: jede Stufe mit Uhrzeit
+    const an = angenommenUm(o), teile = [o.von ? "Angestoßen von " + o.von + (o.nr > 0 || !o.zeit ? "" : " " + wann(o.zeit)) + "." : "",
+      an ? "Angenommen " + wann(an) + aufMac(o) + "." : ""];
+    if (o.stand === "laeuft") teile.push(o.start ? "Claude baut seit " + uhrzeit(o.start) + "." : "", "Der Entwurf erscheint hier, sobald er fertig ist.");
+    else teile.push(an ? "Der Lauf startet, sobald Claude frei ist." : S.netz ? startetText(o) : "");
+    return standKarte("claude", o.stand === "laeuft" ? "Claude baut das gerade" : an ? "Claude hat den Auftrag angenommen" : "Gesendet, wartet auf Claude",
+      teile.filter(Boolean).join("\n"), zurueckKnopf(o));
+  }
   if (o && o.stand === "fehler")
     return standKarte("claude", "Claude hat keinen Entwurf abgelegt", (S.netz || !o.ergebnis ? "Den Grund zeigt das Dashboard auf Martins Mac." : o.ergebnis.slice(0, 600)),
       wunschForm(k, p, "Noch einmal versuchen", "neu"));
-  return standKarte("claude", STAND_TITEL.claude, p.hinweis, wunschForm(k, p, "Claude baut das", "bauen"));
+  return standKarte("claude", claudeGesperrt(k) ? "Claude baut das nicht mehr" : STAND_TITEL.claude, p.hinweis, wunschForm(k, p, "Claude baut das", "bauen"));
 }
 
 // Formulare, Konzept, Referenzen und eigene Punkte: Stand, 1 Handlung, was das CRM gemacht hat, Datei und eigene Fassung
@@ -939,7 +1057,7 @@ function allgemeinTeil(k, p, s, d, haken) {
   const zeigen = p.datei ? h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(k.id, bereich) }, ikon("ordner"), "Im Ordner zeigen") : null;
   const o = auftragZu(k, p);
   // Neu machen lassen: bei Entwürfen und bei Punkten, die Claude gebaut hat, auch wenn sie schon fertig sind
-  const neuMachen = (s === "entwurf" || (s === "fertig" && kannVon(p) === "claude")) && netzKann("claude") && !offenBeiClaude(o)
+  const neuMachen = (s === "entwurf" || (s === "fertig" && kannVon(p) === "claude")) && netzKann("claude") && !offenBeiClaude(o) && !claudeGesperrt(k)
     ? h("details", { class: "unterlagen neu-machen nur-admin" }, h("summary", {}, "Neu machen lassen"), wunschForm(k, p, "Neu machen lassen", "neu", true)) : null;
   const aktion = s === "entwurf" ? [h("button", { class: "btn", type: "button", onclick: () => haken(true) }, ikon("haken"), "Entwurf passt"), zurueckKnopf(o)]
     : p.punkt === "Referenzen auswählen" ? h("button", { class: "btn" + (s === "fertig" ? " zweit" : "") + " nur-lokal", type: "button", onclick: () => firmaFenster("fs-referenzen") }, "Referenzen ansehen")
@@ -1142,8 +1260,12 @@ async function claudeBauen(id, punkt, notiz, art) {
   if (!r) return false;
   const namen = r.punkte || vorher;
   const was = art === "anfrage" ? "Die Anfrage" : namen.length === 1 ? "„" + anzeigeName(namen[0]) + "“" : namen.length ? namen.length + " Punkte" : "Der Auftrag";
-  toast(S.netz ? was + (r.mac ? " ist angenommen. Martins Mac startet Claude in 1 bis 2 Minuten." : " wartet, bis Martins Mac wieder an ist. Dann startet Claude von selbst.")
-    : "Claude baut " + (was === "Die Anfrage" ? "die Anfrage" : was) + ". Die Entwürfe erscheinen hier zum Prüfen.");
+  // r.station: die eigene Station baut, sonst der Mac mit dem CRM Server. Online ist der Auftrag erst gesendet, angenommen
+  // meldet claudeBeobachten mit Uhrzeit, sobald der Mac ihn nimmt. Am Mac ist er sofort angenommen.
+  const wo = r.station ? { mac: S.ich && S.ich.name } : null, um = wann(Date.now());
+  const wen = was === "Die Anfrage" ? "die Anfrage" : was === "Der Auftrag" ? "den Auftrag" : was;
+  toast(S.netz ? "Gesendet " + um + ": " + wen + ". " + (r.mac ? startetText(wo) : "Claude startet, sobald " + macWort(macName(wo), false) + " wieder an ist.")
+    : "Claude hat " + wen + " " + um + " angenommen. Die Entwürfe erscheinen hier zum Prüfen.");
   if (S.netz) abrufStatus();
   claudeBeobachten(true);
   return true;
@@ -1153,11 +1275,15 @@ async function aktenNeu() {
 }
 // Entwürfe als Kennung je Punkt und Datei: daraus zählt die Meldung am Ende, wie viele neu sind
 const entwuerfe = () => new Set(S.akten.flatMap((k) => k.punkte.filter((p) => p.status === "entwurf").map((p) => k.id + "|" + p.punkt + "|" + (p.datei || ""))));
+// Offene Aufträge, die Claude schon angenommen hat, je Bewerbung und Punkt: daraus meldet das Beobachten jede neue Annahme
+const angenommene = () => new Map(S.akten.flatMap((k) => ((k.claude && k.claude.auftraege) || [])
+  .filter((o) => offenBeiClaude(o) && angenommenUm(o)).map((o) => [k.id + "|" + o.punkt, o])));
 // Solange Claude dran ist, den Stand nachladen: am Mac alle 4 Sekunden, online alle 20 (der Mac gleicht jede Minute ab)
 function claudeBeobachten(gestartet) {
   clearTimeout(claudeBeobachten.z);
   if (gestartet) claudeBeobachten.lief = true;
   if (!claudeBeobachten.vorher) claudeBeobachten.vorher = entwuerfe();
+  if (!claudeBeobachten.an) claudeBeobachten.an = angenommene();
   claudeBeobachten.z = setTimeout(async () => {
     if (document.hidden) return claudeBeobachten();
     let neu;
@@ -1166,15 +1292,21 @@ function claudeBeobachten(gestartet) {
     const anders = JSON.stringify(neu) !== JSON.stringify(S.akten);
     S.akten = neu;
     if (anders) { akten(); nachZeichnen(); }
+    // Die Bestätigung mit Uhrzeit, sobald der Mac oder die Station einen gesendeten Auftrag nimmt
+    const an = angenommene(), neuAn = [...an].filter(([x]) => !claudeBeobachten.an.has(x)).map(([, o]) => o);
+    claudeBeobachten.an = an;
+    if (neuAn.length) toast("Claude hat " + (neuAn.length === 1 ? "„" + anzeigeName(neuAn[0].punkt) + "“" : neuAn.length + " Punkte") + " "
+      + wann(angenommenUm(neuAn[0])) + aufMac(neuAn[0]) + " angenommen.");
     if (S.akten.some(claudeDran)) { claudeBeobachten.lief = true; return claudeBeobachten(); }
     // Fertig: nur melden, was wirklich neu ist (nach Stoppen oder Fehler zeigt der Punkt selbst den Stand)
     const vorher = claudeBeobachten.vorher;
     claudeBeobachten.vorher = null;
+    claudeBeobachten.an = null;
     if (claudeBeobachten.lief) {
       claudeBeobachten.lief = false;
       automatikNeu();
       const neu = [...entwuerfe()].filter((x) => !vorher.has(x)).length;
-      if (neu) toast("Claude ist fertig. " + (neu === 1 ? "1 neuer Entwurf steht" : neu + " neue Entwürfe stehen") + " unter Entwurf prüfen.");
+      if (neu) toast("Claude ist " + wann(Date.now()) + " fertig. " + (neu === 1 ? "1 neuer Entwurf steht" : neu + " neue Entwürfe stehen") + " unter Entwurf prüfen.");
     }
   }, S.netz ? 20000 : 4000);
 }
@@ -1721,7 +1853,9 @@ async function abrufStatus() {
   const seitText = seit ? (seit.toDateString() === new Date().toDateString() ? "" : seit.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " ")
     + seit.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
   $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : macAus ? " aus" : "");
-  $("sync").title = !S.netz ? "" : st.mac ? "Martins Mac ist verbunden und erledigt Aufträge in 1 bis 2 Minuten" : seit ? "Martins Mac zuletzt erreichbar " + seitText + " Uhr" : "Martins Mac war noch nie verbunden";
+  if (st.mac_wer) S.macWer = st.mac_wer; // Name des Mac mit dem CRM Server für die Texte zu Claude
+  const macTitel = gross(macWort(macName(null), false));
+  $("sync").title = !S.netz ? "" : st.mac ? macTitel + " ist verbunden und erledigt Aufträge in 1 bis 2 Minuten" : seit ? macTitel + " zuletzt erreichbar " + seitText + " Uhr" : macTitel + " war noch nie verbunden";
   const zuletzt = S.daten && S.daten.zuletzt;
   $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : macAus ? "Mac aus" + (seit ? " seit " + seitText : "")
     : zuletzt ? "Stand " + (zuletzt.slice(0, 10) === new Date().toLocaleDateString("sv-SE") ? "" : datum(zuletzt).slice(0, 6) + " ") + zuletzt.slice(11, 16) : "noch kein Abruf";
