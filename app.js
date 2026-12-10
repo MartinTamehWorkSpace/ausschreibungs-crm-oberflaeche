@@ -69,6 +69,8 @@ const IKON = {
   hoch: "M12 16V4M7 9l5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16",
   mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zM18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3",
   pfeil: "M7 17 17 7M9 7h8v8",
+  team: "M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM22 20v-1.5a4 4 0 0 0-3-3.9M15.5 4.1a3.5 3.5 0 0 1 0 6.8",
+  tuer: "M9 20H5.5A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4H9M15.5 16.5 20 12l-4.5-4.5M20 12H9",
 };
 const ikon = (name) => svg("svg", { class: "ikon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: IKON[name] }));
 
@@ -191,8 +193,10 @@ async function konto() {
   if (r.status === 401) { anmelden(); return false; }
   S.ich = await r.json();
   document.body.classList.toggle("mitarbeiter", S.ich.rolle !== "admin");
-  $("sync").after(h("div", { class: "ich" }, S.ich.rolle === "admin" ? h("button", { class: "cmd", type: "button", onclick: team }, "Team") : null,
-    h("button", { class: "cmd", type: "button", title: S.ich.mail, onclick: async () => { await api("/api/v1/abmelden", {}); location.reload(); } }, S.ich.name + " abmelden")));
+  // Gleich große Knöpfe mit Symbol, auf dem Mobilgerät nur das Symbol
+  $("abruf").after(h("div", { class: "ich" },
+    S.ich.rolle === "admin" ? h("button", { class: "cmd", type: "button", title: "Team und Konten", onclick: team }, ikon("team"), h("span", {}, "Team")) : null,
+    h("button", { class: "cmd", type: "button", title: S.ich.name + " abmelden, " + S.ich.mail, onclick: async () => { await api("/api/v1/abmelden", {}); location.reload(); } }, ikon("tuer"), h("span", {}, "Abmelden"))));
   return true;
 }
 
@@ -460,7 +464,6 @@ const ordnerAuf = (id, bereich) => akteAktion("/api/v1/akte/oeffnen", { id, bere
    Ein älterer Server liefert status und baubar noch nicht, dann liegt alles Offene bei euch. */
 const SPUREN = ["entwurf", "claude", "ihr", "fertig"];
 const SPUR = { entwurf: "Entwurf prüfen", claude: "Baut Claude", ihr: "Braucht euch", fertig: "Fertig" };
-const SPUR_KURZ = { entwurf: "zum Prüfen", claude: "baut Claude", ihr: "braucht euch", fertig: "fertig" };
 const SPUR_IKON = { entwurf: "haken", claude: "funke", ihr: "person", fertig: "haken" };
 const spur = (p) => p.erledigt ? "fertig" : p.status === "entwurf" ? "entwurf" : p.baubar ? "claude" : "ihr";
 const zaehlen = (punkte) => punkte.reduce((z, p) => (z[spur(p)]++, z), { entwurf: 0, claude: 0, ihr: 0, fertig: 0 });
@@ -469,12 +472,18 @@ const laeuft = (k) => !!(k.claude && k.claude.laeuft);
 const anzeigeName = (n) => String(n).replace(/[_-]+/g, " ").replace(/\s{2,}/g, " ").trim();
 const kurzTitel = (k) => k.ordner.replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
 
+// Fortschritt einer Bewerbung: Balken und 3 Zahlen, die nur für diese Bewerbung gelten, nie als Summe über alle (Martin 10.12.2026)
 function fortschritt(k, z) {
   const n = k.punkte.length;
+  const zahl = (cls, wert, name, text, spuren) => h("button", { class: "az " + cls, type: "button", disabled: !wert,
+    title: wert ? wert + " Punkte zeigen" : null, onclick: () => sammelFenster(spuren, k.id) },
+    h("span", {}, ikon(SPUR_IKON[spuren[0]]), name), h("b", {}, wert), h("small", {}, text));
   return [h("div", { class: "balken", role: "img", "aria-label": z.fertig + " von " + n + " Punkten fertig" },
     ["fertig", "entwurf", "claude", "ihr"].filter((s) => z[s]).map((s) => { const i = h("i", { class: "b-" + s }); i.style.flex = String(z[s]); return i; })),
-  h("div", { class: "balken-text" }, h("span", {}, h("i", { class: "b-fertig" }), z.fertig + " von " + n + " fertig"),
-    ["entwurf", "claude", "ihr"].filter((s) => z[s]).map((s) => h("span", {}, h("i", { class: "b-" + s }), z[s] + " " + SPUR_KURZ[s])))];
+  h("div", { class: "auto-zahlen" },
+    zahl("fertig", z.fertig, "Fertig", "von " + n + " Punkten", ["fertig"]),
+    zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + " Entwürfe zum Prüfen" : "baut auf Knopfdruck", ["claude", "entwurf"]),
+    zahl("ihr", z.ihr, "Braucht euch", "offen bei euch", ["ihr"]))];
 }
 const claudeStatus = (k) => h("div", { class: "claude-laeuft" }, h("span", { class: "led laeuft" }),
   "Claude baut gerade " + (k.claude.punkt ? "„" + anzeigeName(k.claude.punkt) + "“" : "alle baubaren Punkte") + ".",
@@ -488,17 +497,8 @@ function aktenReihe() {
   return [...S.akten].sort((x, y) => (arbeit(y) - arbeit(x)) || frist(x).localeCompare(frist(y)));
 }
 
-/* Rechte Hälfte: Zahlen über alle Bewerbungen, darunter die gewählte Bewerbung mit ihren Spuren */
+/* Rechte Hälfte: oben die Auswahl der Bewerbungen, darunter die gewählte Bewerbung mit ihren Zahlen und Spuren */
 function akten() {
-  const alle = S.akten.flatMap((k) => k.punkte);
-  const z = zaehlen(alle);
-  const zahl = (cls, n, name, text, spuren) => h("button", { class: "az " + cls, type: "button", disabled: !n,
-    title: n ? "Alle " + n + " Punkte zeigen" : null, onclick: () => sammelFenster(spuren) },
-    h("span", {}, ikon(SPUR_IKON[spuren[0]]), name), h("b", {}, n), h("small", {}, text));
-  $("autoZahlen").replaceChildren(
-    zahl("fertig", z.fertig, "Fertig", "von " + alle.length + " Punkten", ["fertig"]),
-    zahl("claude", z.claude + z.entwurf, "Claude", z.entwurf ? z.entwurf + " Entwürfe zum Prüfen" : "baut auf Knopfdruck", ["claude", "entwurf"]),
-    zahl("ihr", z.ihr, "Braucht euch", "mit allen Angaben", ["ihr"]));
   const reihe = aktenReihe();
   if (!reihe.length) {
     $("akten").replaceChildren(h("p", { class: "akte-leer" }, S.netz ? "Noch keine Bewerbung. Bewerbungen legt Martin auf seinem Mac an, dann erscheinen sie hier."
@@ -516,9 +516,6 @@ function akten() {
       title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } }, h("span", {}, kurzTitel(k)), marke);
   }));
   $("akten").replaceChildren(reiter, akteKarte(akteVon(S.akte)));
-  // Die gewählte Bewerbung bleibt in der Reiterleiste sichtbar, ohne die Seite zu verschieben
-  const an = reiter.querySelector(".an");
-  if (an && an.offsetLeft + an.offsetWidth - reiter.offsetLeft > reiter.clientWidth) reiter.scrollLeft = an.offsetLeft - reiter.offsetLeft - 40;
   zeilen($("akten"));
 }
 
@@ -714,15 +711,15 @@ function punktFenster(id, name) {
     { art: "punkt", id, punkt: p.punkt });
 }
 
-/* Alle Punkte einer Spur über alle Bewerbungen, zum Beispiel alles, was euch braucht */
-function sammelFenster(spuren) {
-  const gruppen = S.akten.map((k) => ({ k, punkte: k.punkte.filter((p) => spuren.includes(spur(p))) })).filter((g) => g.punkte.length);
+/* Alle Punkte einer Spur in 1 Bewerbung (id) oder über alle, zum Beispiel alles, was euch braucht */
+function sammelFenster(spuren, id) {
+  const gruppen = S.akten.filter((k) => !id || k.id === id).map((k) => ({ k, punkte: k.punkte.filter((p) => spuren.includes(spur(p))) })).filter((g) => g.punkte.length);
   if (!gruppen.length) return schliessen();
   oeffnen(h("div", {},
     h("div", { class: "d-kopf" }, h("h2", {}, spuren.map((s) => SPUR[s]).join(" und ")), h("p", {}, "Klick auf einen Punkt zeigt, was verlangt ist, und nimmt das fertige Dokument an.")),
     gruppen.map(({ k, punkte }) => h("div", { class: "d-sek" }, h("h4", {}, kurzTitel(k)),
       h("div", { class: "pchips" }, punkte.map((p) => pchip(k, p)))))),
-    { art: "sammel", spuren });
+    { art: "sammel", spuren, id });
 }
 
 // Das offene Seitenfenster mit frischen Daten neu zeichnen, ohne Scrollposition oder laufende Eingaben zu verlieren
@@ -733,7 +730,7 @@ function nachZeichnen() {
   const y = $("drawer").scrollTop;
   if (f.art === "akte") akteFenster(f.id);
   else if (f.art === "punkt") punktFenster(f.id, f.punkt);
-  else if (f.art === "sammel") sammelFenster(f.spuren);
+  else if (f.art === "sammel") sammelFenster(f.spuren, f.id);
   else if (f.art === "auftrag" && auftragVon(f.id)) detail(auftragVon(f.id));
   $("drawer").scrollTop = y;
 }
@@ -1178,13 +1175,13 @@ async function abrufStatus() {
   let st;
   try { st = await api("/api/v1/status"); } catch { $("sync").className = "sync fehler"; $("syncText").textContent = "Server aus"; return; }
   const laeuft = st.laeuft;
-  $("abrufLed").className = "led" + (laeuft ? " laeuft" : "");
+  $("abruf").classList.toggle("laeuft", laeuft);
   $("abrufText").textContent = laeuft ? (st.gesamt ? "Lädt " + st.fertig + " / " + st.gesamt : "Mac arbeitet") : "Aktualisieren";
   $("progress").hidden = !laeuft;
   $("progressBar").style.width = (st.gesamt ? (100 * st.fertig) / st.gesamt : 0) + "%";
   $("sync").className = "sync" + (laeuft ? " laeuft" : st.fehler ? " fehler" : "");
   const zuletzt = S.daten && S.daten.zuletzt;
-  $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : zuletzt ? "Stand " + datum(zuletzt) + " " + zuletzt.slice(11, 16) : "noch kein Abruf";
+  $("syncText").textContent = laeuft ? st.text : st.fehler ? st.fehler : zuletzt ? "Stand " + (zuletzt.slice(0, 10) === new Date().toLocaleDateString("sv-SE") ? "" : datum(zuletzt).slice(0, 6) + " ") + zuletzt.slice(11, 16) : "noch kein Abruf";
   if (laeuft) {
     clearTimeout(abrufStatus.z);
     abrufStatus.z = setTimeout(async () => { abrufStatus.war = true; await abrufStatus(); }, S.netz ? 10000 : 1500);

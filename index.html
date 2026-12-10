@@ -7,7 +7,7 @@
 <meta name="referrer" content="same-origin">
 <meta name="theme-color" content="#030806">
 <title>Plumplori Ausschreibungs CRM</title>
-<link rel="stylesheet" href="/app.css?v=20261210c">
+<link rel="stylesheet" href="/app.css?v=20261210d">
 </head>
 <body>
 <header class="kopf">
@@ -24,8 +24,8 @@
         <input id="befehlText" maxlength="2000" aria-label="Befehl an Claude" placeholder="Auftrag an Claude, zum Beispiel: Referenzliste für Forst bauen">
         <button type="submit" class="go">An Claude</button>
       </form>
-      <button class="cmd nur-admin" id="abruf" type="button"><span class="led" id="abrufLed"></span><span id="abrufText">Aktualisieren</span></button>
       <div class="sync" id="sync"><span class="dot"></span><span id="syncText">lädt</span></div>
+      <button class="cmd nur-admin" id="abruf" type="button" title="Neue Aufträge von den Plattformen holen"><svg class="ikon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4.6 9a8 8 0 0 1 13.2-3l3.2 4M3 14l3.2 4a8 8 0 0 0 13.2-3"/></svg><span id="abrufText">Aktualisieren</span></button>
       <div class="progress" id="progress" hidden><span id="progressBar"></span></div>
     </div>
   </div>
@@ -66,9 +66,7 @@
           <h2 id="autoTitel">Bewerbungen <em>bauen</em></h2>
           <p class="lead">Das CRM füllt jedes Formular mit euren Firmendaten.<br>Claude baut Texte, Listen und Schreiben auf Knopfdruck.<br>Ihr ergänzt nur, was nur ihr könnt, und reicht ein.</p>
         </div>
-        <div class="lori"><img src="/bilder/plumplori.webp" alt="" width="480" height="396"></div>
       </div>
-      <div class="auto-zahlen" id="autoZahlen"></div>
       <div class="akten" id="akten"></div>
       <div class="firma-karte nur-admin nur-lokal" id="firmaKarte"></div>
     </section>
@@ -99,6 +97,6 @@
   <div id="drawerInhalt"></div>
 </aside>
 <div class="toast" id="toast" hidden></div>
-<script src="/app.js?v=20261210c"></script>
+<script src="/app.js?v=20261210d"></script>
 </body>
 </html>
