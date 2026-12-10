@@ -567,8 +567,9 @@ function claudeStatus(k) {
 function automatikZeile() {
   const box = $("automatik"), au = S.daten && S.daten.automatik;
   if (!box) return;
-  if (!au) return box.replaceChildren();
-  const darf = !S.netz || (S.ich && S.ich.hyper === true && netzKann("automatik"));
+  // Online erst, wenn die Netzfunktion die Automatik kennt: sonst stünde dort ein gesperrter Schalter, auch für Martin
+  if (!au || (S.netz && !netzKann("automatik"))) return box.replaceChildren();
+  const darf = !S.netz || !!(S.ich && S.ich.hyper === true);
   const wissen = S.daten.wissen || 0;
   const schalter = h("button", { class: "schalter" + (au.an ? " an" : ""), type: "button", role: "switch", "aria-checked": String(!!au.an),
     "aria-label": "Automatik", disabled: !darf, title: darf ? (au.an ? "Automatik ausschalten" : "Automatik einschalten") : "Die Automatik schaltet nur Martin",
