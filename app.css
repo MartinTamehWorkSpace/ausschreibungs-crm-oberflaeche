@@ -192,6 +192,9 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .schalter.an i { transform: translateX(20px); background: var(--neon); box-shadow: 0 0 10px var(--gruen-glow); }
 .schalter:not(:disabled):hover { border-color: var(--rand-stark); }
 .schalter:disabled { opacity: .55; cursor: not-allowed; }
+/* Wer die Automatik nicht schaltet, sieht nur ihren Stand als Punkt, ohne gesperrten Knopf */
+.auto-punkt { width: 12px; height: 12px; margin: 0 6px; border-radius: 50%; background: var(--linie-2); }
+.auto-punkt.an { background: var(--neon); box-shadow: 0 0 10px var(--gruen-glow); }
 .auto-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .auto-text b { font-size: 13.5px; font-weight: 650; }
 .auto-text small { font-size: 11.5px; line-height: 1.45; color: var(--text-3); }

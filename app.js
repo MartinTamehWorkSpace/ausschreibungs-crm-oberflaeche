@@ -166,9 +166,11 @@ async function team() {
   // Admins verwaltet nur Martin als Hyper Admin, sein Konto kann niemand ändern. Die Sperre setzt der Server durch,
   // die Ansicht blendet nur aus. Liefert ein älterer Server kein Feld hyper, verwaltet niemand Admins in der Ansicht
   // (Martin 10.12.2026: Netlify Update später, bis dahin über GitHub absichern).
+  // Sichtbar ist das nie (Martin 10.12.2026: „sonst sieht er das als Misstrauen“): jeder Admin steht als „Admin“ da,
+  // ohne Rangstufe. An Martins Zeile fehlen die Knöpfe genau wie an der eigenen.
   const hyper = S.ich.hyper === true;
   const rolle = h("select", {}, h("option", { value: "mitarbeiter" }, "Mitarbeiter"), hyper ? h("option", { value: "admin" }, "Admin") : null);
-  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.hyper ? "Hyper Admin" : n.rolle === "admin" ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
+  const zeile = (n) => h("li", {}, h("b", {}, n.name), " ", n.mail, " · ", n.rolle === "admin" || n.hyper ? "Admin" : "Mitarbeiter", n.aktiv ? "" : " · gesperrt", n.passwort ? "" : " · Passwort fehlt",
     n.mail === S.ich.mail || n.hyper || (n.rolle === "admin" && !hyper) ? null : h("span", { class: "d-aktionen" },
       hyper ? h("button", { class: "btn zweit", type: "button", onclick: async () => { await api("/api/v1/nutzer", { mail: n.mail, rolle: n.rolle === "admin" ? "mitarbeiter" : "admin" }); team(); } }, n.rolle === "admin" ? "Zu Mitarbeiter" : "Zu Admin") : null,
       h("button", { class: "btn zweit", type: "button", onclick: async () => linkZeigen((await api("/api/v1/nutzer", { mail: n.mail, link: true })).link) }, "Passwort Link"),
@@ -566,6 +568,7 @@ function claudeStatus(k) {
 
 // Automatik (Martin 10.12.2026: „automatisiere so weit, wie es geht“): an heißt, nach jedem Ausfüllen baut Claude alles Baubare
 // von selbst. Schalten darf nur Martin, am Mac oder online als Hyper Admin. Dazu der Tagesstand und die Größe der Wissensbasis.
+// Wer nicht schalten darf, sieht nur den Stand als Punkt: kein gesperrter Knopf, kein „nur Martin“ (Martin 10.12.2026: „sonst sieht er das als Misstrauen“).
 function automatikZeile() {
   const box = $("automatik"), au = S.daten && S.daten.automatik;
   if (!box) return;
@@ -573,8 +576,9 @@ function automatikZeile() {
   if (!au || (S.netz && !netzKann("automatik"))) return box.replaceChildren();
   const darf = !S.netz || !!(S.ich && S.ich.hyper === true);
   const wissen = S.daten.wissen || 0;
-  const schalter = h("button", { class: "schalter" + (au.an ? " an" : ""), type: "button", role: "switch", "aria-checked": String(!!au.an),
-    "aria-label": "Automatik", disabled: !darf, title: darf ? (au.an ? "Automatik ausschalten" : "Automatik einschalten") : "Die Automatik schaltet nur Martin",
+  const schalter = !darf ? h("i", { class: "auto-punkt" + (au.an ? " an" : ""), "aria-hidden": "true" })
+    : h("button", { class: "schalter" + (au.an ? " an" : ""), type: "button", role: "switch", "aria-checked": String(!!au.an),
+    "aria-label": "Automatik", title: au.an ? "Automatik ausschalten" : "Automatik einschalten",
     onclick: async () => {
       schalter.disabled = true;
       try {
