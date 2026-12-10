@@ -173,7 +173,8 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .az.ihr b, .az.ihr span { color: var(--gelb); }
 
 /* Firmendaten fürs Ausfüllen: Klick öffnet die Stelle im Fenster Firma */
-.fk-reihe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fk-reihe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.fk-voll em { width: 100%; }
 .fk { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; padding: 11px 14px 13px; border-radius: 14px; background: var(--mulde); border: 1px solid var(--linie-2); transition: border-color .2s, box-shadow .2s; }
 .fk:hover { border-color: var(--rand-stark); box-shadow: var(--ring-an); }
 .fk span { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
@@ -610,6 +611,82 @@ button.cl-a-punkt:hover { color: var(--neon); }
 body.mitarbeiter .nur-admin, body.netz .nur-lokal { display: none; }
 body.mitarbeiter .geld { visibility: hidden; }
 
+/* Fließband (PRD 19): 1 Zeile je Bewerbung, 6 Stationen als Punkte, darunter der nächste Schritt */
+.band { display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 10px; border-radius: 16px; background: var(--mulde); border: 1px solid var(--linie-2); }
+.band-kopf { display: grid; grid-template-columns: minmax(0, 1fr) 252px 92px; align-items: end; gap: 4px 12px; padding: 0 6px 6px; }
+.band-titel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.band-kopf b { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gruen); }
+.band-kopf small { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-legende { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.band-legende em { font-size: 8.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; text-align: center; color: var(--text-3); }
+.band-zeile { display: grid; grid-template-columns: minmax(0, 1fr) 252px 92px; align-items: center; gap: 12px; width: 100%; padding: 9px 6px; border-radius: 12px; text-align: left; border: 1px solid transparent; transition: background .2s, border-color .2s; }
+.band-zeile:hover { background: rgba(61,240,143,.05); border-color: var(--linie-2); }
+.band-zeile.an { background: rgba(61,240,143,.08); border-color: var(--rand-2); }
+.band-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.band-name b { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-zeile.an .band-name b, .band-zeile:hover .band-name b { color: var(--neon); }
+.band-name small { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-name small.w-ihr { color: var(--gelb); }
+.band-name small.w-auto { color: var(--neon); }
+.band-name small.w-fertig { color: var(--text-3); }
+.band-punkte { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; align-items: center; justify-items: center; }
+.band-punkte::before { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 1px; background: var(--linie-2); }
+.bp { position: relative; display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--nacht); border: 1.5px solid var(--linie-2); }
+.bp.fertig { background: var(--gruen); border-color: var(--gruen); box-shadow: 0 0 8px var(--gruen-glow); }
+.bp.laeuft { background: var(--neon); border-color: var(--neon); animation: blink .9s infinite; }
+.bp.bereit { border-color: var(--neon); background: rgba(61,240,143,.18); }
+.bp.ihr, .bp.luecke { background: var(--gelb); border-color: var(--gelb); box-shadow: 0 0 8px rgba(242,201,76,.45); }
+.bp.alt { border-color: var(--gelb); background: var(--gelb-weich); }
+.bp.zu { border-color: var(--rot); background: var(--rot-weich); }
+.band-frist .frist { text-align: right; }
+
+/* Abgabemappe: Stand, Lücken, was ein Mensch macht, Knöpfe */
+.mappe { display: flex; flex-direction: column; gap: 10px; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--linie-2); border-left: 3px solid var(--linie-2); background: rgba(3,8,6,.35); }
+.mappe.fertig { border-color: var(--rand-2); border-left-color: var(--gruen); background: rgba(61,240,143,.07); }
+.mappe.luecke, .mappe.alt { border-left-color: var(--gelb); }
+.mappe-kopf { display: flex; align-items: flex-start; gap: 12px; }
+.mappe-ikon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; font-size: 17px; color: var(--gelb); background: var(--gelb-weich); }
+.mappe.fertig .mappe-ikon { color: #02130a; background: var(--gruen); box-shadow: 0 0 14px var(--gruen-glow); }
+.mappe-kopf b { display: block; font-size: 14.5px; font-weight: 650; color: var(--gelb); }
+.mappe.fertig .mappe-kopf b { color: var(--gruen); }
+.mappe-kopf p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); white-space: pre-line; }
+.mappe-luecken, .mappe-mensch { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.mappe-luecken li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+.mappe-luecken li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--gelb); }
+.mappe-mensch li { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.mappe-mensch .ikon { color: var(--gelb); }
+.mappe-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* Anforderungen der Vergabestelle */
+.anf-zahlen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.anf-zahlen span { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; color: var(--text-3); background: var(--mulde); border: 1px solid var(--linie-2); }
+.anf-zahlen b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.anf-zahlen .erfuellt b { color: var(--gruen); }
+.anf-zahlen .offen b { color: var(--gelb); }
+.anf-zahlen .pruefen b { color: var(--text); }
+.anf-gruppe { border-top: 1px solid var(--linie); }
+.anf-gruppe summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.anf-gruppe summary small { font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+.anf-gruppe ul { display: grid; gap: 10px; margin: 0 0 12px; padding: 0; list-style: none; }
+.anf-gruppe li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 10px; }
+.anf-gruppe li p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.anf-gruppe li small { font-size: 11px; color: var(--text-3); }
+.anf-punkt { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--text-3); }
+.erfuellt > .anf-punkt { background: var(--gruen); }
+.offen > .anf-punkt { background: var(--gelb); }
+
+/* Prompt Bibliothek */
+.prompts { display: grid; gap: 14px; }
+.prompt { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--mulde); border: 1px solid var(--linie-2); }
+.prompt.eigen { border-color: var(--rand-2); }
+.prompt-kopf { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; }
+.prompt-kopf b { font-size: 14px; font-weight: 650; }
+.prompt-kopf small { grid-row: 2; font-size: 11.5px; color: var(--text-3); }
+.prompt-kopf .chip { grid-row: 1 / span 2; grid-column: 2; }
+.prompt textarea { min-height: 120px; line-height: 1.5; }
+.prompt-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prompt-fuss small { font-size: 11px; color: var(--text-3); }
+
 /* Unter 1300 px fällt die Spalte Plattform weg */
 @media (max-width: 1300px) {
   .thead, .zeile { grid-template-columns: 52px minmax(220px, 2fr) 130px 100px 100px 104px 96px 140px; }
@@ -664,8 +741,14 @@ body.mitarbeiter .geld { visibility: hidden; }
   .lz { grid-template-columns: minmax(0, 1fr) 28px 22px 78px; height: 30px; }
   .khead { flex-wrap: wrap; row-gap: 2px; }
   .khead span { white-space: normal; }
-  .fk-reihe { gap: 6px; }
+  .fk-reihe { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .fk { padding: 10px 10px 11px; border-radius: 12px; }
+  .band { padding: 10px 8px 8px; }
+  .band-kopf { grid-template-columns: auto minmax(0, 1fr); padding: 0 4px 4px; }
+  .band-legende { display: none; }
+  .band-zeile { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 9px 4px; }
+  .band-punkte { grid-column: 1 / -1; grid-row: 2; }
+  .mappe-knoepfe .btn { flex: 1 1 auto; }
   .fk span { font-size: 8.5px; letter-spacing: .06em; }
   .fk b { font-size: 13px; }
   .pipe { gap: 6px; }

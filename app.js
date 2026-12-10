@@ -668,6 +668,147 @@ function letzterLauf(k) {
     + (e ? "\n" + (e === 1 ? "1 Entwurf wartet" : e + " Entwürfe warten") + " auf eure Prüfung." : "")));
 }
 
+/* Fließband (PRD 19): jede Bewerbung durchläuft 6 Stationen. Je Station 1 Punkt: fertig, läuft, wartet auf euch oder noch nicht
+   dran. Darunter der eine nächste Schritt. So sieht man 10 Bewerbungen gleichzeitig und weiß, wo ein Mensch gebraucht wird. */
+const BAND = [["unterlagen", "Holen"], ["ausgefuellt", "Füllen"], ["claude", "Claude"], ["pruefen", "Prüfen"], ["mappe", "Mappe"], ["abgabe", "Abgabe"]];
+const mappeVon = (k) => k.mappe || k.mappe_kurz || null;
+function bandStand(k) {
+  const z = zaehlen(k.punkte), a = auftragVon(k.id) || {}, m = mappeVon(k), zu = claudeGesperrt(k);
+  const mensch = k.punkte.filter((p) => ["Preis eintragen", "Unterschreiben", "Angebot einreichen"].includes(p.punkt));
+  const eingereicht = ["eingereicht", "zuschlag", "absage"].includes(a.stufe) || (mensch.length && mensch.every((p) => p.erledigt));
+  const st = {
+    unterlagen: k.geladen ? "fertig" : "ihr",
+    ausgefuellt: !k.geladen ? "" : "fertig",
+    claude: !k.geladen ? "" : claudeDran(k) ? "laeuft" : z.claude ? (zu ? "zu" : "bereit") : "fertig",
+    pruefen: !k.geladen ? "" : z.entwurf ? "ihr" : z.claude ? "" : "fertig",
+    mappe: !k.geladen ? "" : !m ? "bereit" : m.veraltet ? "alt" : m.bereit ? "fertig" : "luecke",
+    abgabe: eingereicht ? "fertig" : !k.geladen ? "" : mensch.some((p) => !p.erledigt) ? "ihr" : "",
+  };
+  const f = fristVon(k, a).frist;
+  const bis = f ? " bis " + datum(f) : "";
+  const preisOffen = mensch.filter((p) => !p.erledigt && p.punkt !== "Angebot einreichen").map((p) => p.punkt === "Preis eintragen" ? "Preis" : "Unterschrift");
+  const rest = z.ihr - preisOffen.length - (st.abgabe === "ihr" && mensch.some((p) => p.punkt === "Angebot einreichen" && !p.erledigt) ? 1 : 0);
+  const naechst = zu && !eingereicht ? zu.split(",")[0]
+    : st.unterlagen === "ihr" ? "Vergabeunterlagen holen"
+    : st.claude === "laeuft" ? "Claude baut gerade"
+    : st.claude === "bereit" ? "Claude: " + z.claude + (z.claude === 1 ? " Punkt bauen" : " Punkte bauen")
+    : st.pruefen === "ihr" ? (z.entwurf === 1 ? "1 Entwurf prüfen" : z.entwurf + " Entwürfe prüfen")
+    : rest > 0 ? (rest === 1 ? "1 offenen Punkt erledigen" : rest + " offene Punkte erledigen")
+    : st.mappe === "bereit" || st.mappe === "alt" ? (st.mappe === "alt" ? "Mappe neu bauen" : "Mappe bauen")
+    : preisOffen.length ? preisOffen.join(" und ") + " setzen"
+    : st.abgabe === "ihr" ? "Einreichen" + bis : "Eingereicht";
+  const wer = /prüfen|holen|setzen|Einreichen|erledigen/.test(naechst) ? "ihr" : /Claude|Mappe/.test(naechst) ? "auto" : "fertig";
+  return { st, naechst, wer };
+}
+const BAND_TEXT = { fertig: "fertig", laeuft: "läuft", ihr: "wartet auf euch", bereit: "bereit", luecke: "mit Lücken", alt: "veraltet", zu: "gesperrt", "": "noch nicht dran" };
+function fliessband(reihe) {
+  const zeile = (k) => {
+    const b = bandStand(k), a = auftragVon(k.id), f = fristVon(k, a);
+    return h("button", { class: "band-zeile" + (k.id === S.akte ? " an" : ""), type: "button", title: "Bewerbung zeigen",
+      onclick: () => { S.akte = k.id; akten(); } },
+      h("span", { class: "band-name" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", { class: "w-" + b.wer }, b.naechst)),
+      h("span", { class: "band-punkte", role: "img", "aria-label": BAND.map(([s, n]) => n + " " + BAND_TEXT[b.st[s]]).join(", ") },
+        BAND.map(([s, n]) => h("i", { class: "bp " + (b.st[s] || "offen"), title: n + ": " + BAND_TEXT[b.st[s]] }))),
+      h("span", { class: "band-frist" }, f.frist ? fristZelle(f) : null));
+  };
+  const alle = reihe.map(bandStand);
+  const ihr = alle.filter((b) => b.wer === "ihr").length, auto = alle.filter((b) => b.wer === "auto").length;
+  return h("section", { class: "band", "aria-label": "Fließband aller Bewerbungen" },
+    h("div", { class: "band-kopf" },
+      h("span", { class: "band-titel" }, h("b", {}, "Fließband"),
+        h("small", {}, reihe.length + (reihe.length === 1 ? " Bewerbung" : " Bewerbungen") + " · " + ihr + " bei euch · " + auto + " automatisch")),
+      h("span", { class: "band-legende", "aria-hidden": "true" }, BAND.map(([, n]) => h("em", {}, n)))),
+    reihe.map(zeile));
+}
+
+/* Abgabemappe (PRD 19): 1 Klick baut alle Dokumente als PDF mit Deckblatt, Inhalt und Prüfprotokoll. Am Mac öffnet ein Klick
+   die Mappe und das Protokoll, online sagt die Karte nur den Stand (Dateinamen und Lücken bleiben auf dem Mac). */
+function mappeTeil(k, gross) {
+  const m = mappeVon(k);
+  if (!k.geladen || (!m && (claudeGesperrt(k) || !netzKann("mappe")))) return null;
+  const bauen = h("button", { class: "btn klein nur-admin" + (m && m.bereit && !m.veraltet ? " zweit" : ""), type: "button",
+    onclick: async () => {
+      bauen.disabled = true;
+      bauen.replaceChildren(h("span", { class: "led laeuft" }), "Mappe wird gebaut");
+      const r = await akteAktion("/api/v1/akte/mappe", { id: k.id });
+      if (r && !wartet(r, "Mappe bauen")) {
+        const n = mappeVon(akteVon(k.id));
+        toast(n ? "Mappe fertig: " + n.seiten + " Seiten in " + String(n.dauer).replace(".", ",") + " Sekunden." : "Mappe fertig.");
+      }
+      bauen.disabled = false;
+    } }, ikon("blitz"), m ? "Mappe neu bauen" : "Mappe bauen");
+  if (claudeGesperrt(k) || !netzKann("mappe")) bauen.hidden = true;
+  const luecken = m ? (Array.isArray(m.luecken) ? m.luecken.length : m.luecken || 0) : 0;
+  const doks = m ? (Array.isArray(m.dokumente) ? m.dokumente.length : m.dokumente || 0) : 0;
+  const titel = !m ? "Abgabemappe noch nicht gebaut" : m.veraltet ? "Mappe veraltet" : m.bereit ? "Abgabefertig" : luecken === 1 ? "Mappe mit 1 Lücke" : "Mappe mit " + luecken + " Lücken";
+  const text = !m ? "1 Klick: alle Dokumente als PDF in der Reihenfolge des Angebots, mit Deckblatt, Inhalt und Prüfprotokoll."
+    : [doks + " Dokumente, " + m.seiten + " Seiten, gebaut " + wann(m.zeit),
+       m.veraltet ? "Seitdem hat sich eine Datei geändert." : m.bereit ? "Es fehlt nur noch, was ein Mensch macht." : "Was fehlt, steht im Prüfprotokoll."].join("\n");
+  const s = !m || m.veraltet ? "alt" : m.bereit ? "fertig" : "luecke";
+  const liste = gross && m && Array.isArray(m.luecken) && m.luecken.length ? h("ul", { class: "mappe-luecken" }, m.luecken.map((x) => h("li", {}, x))) : null;
+  const mensch = gross && m && Array.isArray(m.mensch) && m.mensch.length ? h("ul", { class: "mappe-mensch" }, m.mensch.map((x) => h("li", {}, ikon("person"), x))) : null;
+  return h("section", { class: "mappe " + s },
+    h("div", { class: "mappe-kopf" }, h("span", { class: "mappe-ikon", "aria-hidden": "true" }, ikon(s === "fertig" ? "haken" : "clip")),
+      h("div", {}, h("b", {}, titel), h("p", {}, text))),
+    liste, mensch,
+    h("div", { class: "mappe-knoepfe" }, bauen,
+      m && m.da ? h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, bereich: "Abgabemappe", datei: m.gesamt || "00 Abgabemappe komplett.pdf" }) }, "Mappe öffnen") : null,
+      m && m.da ? h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, datei: "Prüfprotokoll.pdf" }) }, "Prüfprotokoll") : null,
+      m && m.da ? h("button", { class: "textlink nur-lokal", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, bereich: "Abgabemappe" }) }, "Ordner", ikon("pfeil")) : null));
+}
+
+/* Anforderungsliste (PRD 19): jede Muss Vorgabe der Vergabestelle mit Fundstelle und wer sie erfüllt. Online nur die Zahlen. */
+const ANF_STAND = { erfuellt: "erfüllt", offen: "offen", pruefen: "prüfen" };
+function anforderungenTeil(k) {
+  const z = k.anf_zahl;
+  if (!z || !z.gesamt) return null;
+  const liste = k.anforderungen || [];
+  const gruppen = ["Abgabe", "Eignung", "Preis", "Leistung"].map((art) => [art, liste.filter((a) => a.art === art)]).filter(([, l]) => l.length);
+  return h("div", { class: "d-sek anf" },
+    h("h4", {}, "Anforderungen der Vergabestelle · " + z.gesamt),
+    h("div", { class: "anf-zahlen" },
+      h("span", { class: "erfuellt" }, h("b", {}, z.erfuellt), "erfüllt"),
+      h("span", { class: "offen" }, h("b", {}, z.offen), "offen"),
+      h("span", { class: "pruefen" }, h("b", {}, z.pruefen), "prüft ihr")),
+    liste.length ? gruppen.map(([art, l]) => h("details", { class: "anf-gruppe" },
+      h("summary", {}, art, h("small", {}, l.filter((a) => a.stand === "erfuellt").length + " von " + l.length + " erfüllt")),
+      h("ul", {}, l.map((a) => h("li", { class: a.stand },
+        h("i", { class: "anf-punkt", title: ANF_STAND[a.stand] }),
+        h("div", {}, h("p", {}, a.text), h("small", {}, anzeigeName(a.quelle) + (a.punkt ? " · " + anzeigeName(a.punkt) : "")))))))) :
+      h("p", { class: "hinweis" }, "Die Sätze aus den Unterlagen stehen nur am Mac."));
+}
+
+/* Prompt Bibliothek (PRD 19): was Claude je Art von Punkt baut. Jedes Brain, Martins oder Léons Claude, bekommt diese Texte
+   mit jedem Auftrag. Nur am Mac änderbar, jede Fassung bleibt im Verlauf, Standard mit 1 Klick zurück. */
+async function promptFenster() {
+  let r;
+  try { r = await api("/api/v1/prompts"); } catch (e) { return toast(e.message); }
+  const karte = (p) => {
+    const feld = h("textarea", { rows: "6", maxlength: "4000", "aria-label": p.titel });
+    feld.value = p.text;
+    const speichernKnopf = h("button", { class: "btn klein", type: "button", disabled: true, onclick: async () => {
+      speichernKnopf.disabled = true;
+      try { const x = await api("/api/v1/prompts", { name: p.name, text: feld.value, von: (S.ich && S.ich.name) || "Martin" }); toast(x.geaendert ? "Gespeichert, gilt ab dem nächsten Lauf." : "Unverändert."); promptFenster(); }
+      catch (e) { toast(e.message); speichernKnopf.disabled = false; }
+    } }, "Speichern");
+    feld.addEventListener("input", () => { speichernKnopf.disabled = feld.value.trim() === p.text.trim(); });
+    return h("article", { class: "prompt" + (p.geaendert ? " eigen" : "") },
+      h("div", { class: "prompt-kopf" }, h("b", {}, p.titel), h("small", {}, p.zweck),
+        h("span", { class: "chip" + (p.geaendert ? " an" : "") }, p.geaendert ? "Eigene Fassung " + p.stand : "Standard")),
+      h("div", { class: "feld" }, feld),
+      h("div", { class: "prompt-fuss" }, speichernKnopf,
+        p.geaendert ? h("button", { class: "btn zweit klein", type: "button", onclick: async () => {
+          try { await api("/api/v1/prompts", { name: p.name, text: "", von: (S.ich && S.ich.name) || "Martin" }); toast("Standard gilt wieder."); promptFenster(); } catch (e) { toast(e.message); }
+        } }, "Standard") : null,
+        p.zeit ? h("small", {}, "Geändert " + wann(p.zeit) + (p.von ? " von " + p.von : "") + (p.verlauf ? " · " + p.verlauf + " ältere Fassungen" : "")) : null));
+  };
+  oeffnen(h("div", {},
+    h("div", { class: "d-kopf" }, h("div", { class: "chips" }, h("span", { class: "chip an" }, ikon("funke"), "Prompt Bibliothek")),
+      h("h2", {}, "So baut Claude"),
+      h("p", {}, "Jeder Bau Lauf bekommt diese Texte, auf Martins Mac und auf jeder Station.\nSo arbeitet jedes Brain nach denselben Anweisungen.\nPreise, Bankdaten, Einreichen und Erfinden bleiben fest gesperrt, egal was hier steht.")),
+    h("div", { class: "prompts" }, r.prompts.map(karte))), { art: "prompts" });
+}
+
 // Automatik (Martin 10.12.2026: „automatisiere so weit, wie es geht“): an heißt, nach jedem Ausfüllen baut Claude alles Baubare
 // von selbst. Dazu der Tagesstand und die Größe der Wissensbasis. Ohne Schaltrecht zeigt ein Punkt den Stand.
 function automatikZeile() {
@@ -735,7 +876,7 @@ function akten() {
       title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } },
       claudeDran(k) ? h("em", { class: "led laeuft", title: "Claude ist dran" }) : null, h("span", {}, kurzTitel(k)), marke);
   }));
-  $("akten").replaceChildren(reiter, akteKarte(akteVon(S.akte)));
+  $("akten").replaceChildren(reihe.length > 1 ? fliessband(reihe) : "", reiter, akteKarte(akteVon(S.akte)));
   zeilen($("akten"));
 }
 
@@ -754,7 +895,9 @@ function firmaKarte() {
     h("div", { class: "fk-reihe" },
       teil("Angaben", v.felder, v.von, "Stammdaten und Erklärungen für jedes Formular", "fs-1"),
       teil("Referenzen", v.referenzen, 3, "Das CRM setzt je Ausschreibung die 3 passendsten ein", "fs-referenzen", v.referenzen + " hinterlegt"),
-      teil("Nachweise", v.nachweise, v.nachweise_von, "Nachweise, die das CRM jeder Bewerbung beilegt", "fs-nachweise")));
+      teil("Nachweise", v.nachweise, v.nachweise_von, "Nachweise, die das CRM jeder Bewerbung beilegt", "fs-nachweise"),
+      h("button", { class: "fk voll", type: "button", title: "Was Claude je Punkt baut, für jedes Brain gleich", onclick: promptFenster },
+        h("span", {}, "Prompts"), h("b", {}, "So baut Claude"), h("i", { class: "fk-voll" }, h("em")))));
 }
 
 // 1 Punkt als Knopf in der Farbe seiner Spur, Formulare zum Ausfüllen mit Büroklammer, dazu der Stand bei Claude
@@ -784,6 +927,7 @@ function akteKarte(k) {
       a || k.frist_unterlagen ? fristZelle(fristVon(k, a)) : null),
     k.punkte.length ? autoSatz(k) : null,
     k.punkte.length ? fortschritt(k, z) : null,
+    mappeTeil(k),
     // Oben in der Übersicht der Bewerbung (Martin 10.12.2026): was Claude gerade tut, mit Uhrzeit, dazu der Knopf mit der Zahl
     // offener Punkte. Claude baut nur auf diesen Klick (Automatik aus), sonst steht da, wann Claude zuletzt fertig war.
     claudeDran(k) ? claudeStatus(k) : null,
@@ -953,6 +1097,8 @@ function akteFenster(id, zurAnfrage) {
     k.punkte.length ? h("div", { class: "d-sek balken-box" }, autoSatz(k), fortschritt(k, z)) : null,
     claudeDran(k) ? claudeStatus(k) : null,
     knopf ? h("div", { class: "d-aktionen" }, knopf) : null,
+    mappeTeil(k, true),
+    anforderungenTeil(k),
     k.geladen ? null : h("div", { class: "d-sek" }, unterlagenFehlen(k)),
     k.geladen ? anfrageForm(k) : null,
     akteInhalt(k, a)), { art: "akte", id });
