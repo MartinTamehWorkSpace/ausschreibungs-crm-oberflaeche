@@ -1371,7 +1371,7 @@ function einreichenTeil(k, p, s, d, haken) {
   const hoch = (k.mappe && k.mappe.hochladen) || [];
   const plattform = (schritte.find((x) => x.link) || {}).link;
   const abgabe = hoch.length && s !== "fertig" ? h("div", { class: "d-sek nur-lokal" }, h("h4", {}, "Abgabe"),
-    h("p", { class: "hinweis" }, hoch.length + (hoch.length === 1 ? " Datei liegt" : " Dateien liegen") + " fertig im Ordner Hochladen.\nDer Knopf öffnet den Ordner und die Plattform.\nDort alle Dateien auf einmal hineinziehen."),
+    h("p", { class: "hinweis" }, hoch.length + (hoch.length === 1 ? " Datei liegt" : " Dateien liegen") + " fertig im Ordner Hochladen.\nDer Knopf öffnet den Ordner und die Plattform."),
     h("button", { class: "btn", type: "button", onclick: () => {
       if (plattform) window.open(plattform, "_blank", "noopener,noreferrer");
       akteAktion("/api/v1/akte/oeffnen", { id: k.id, bereich: "Hochladen" });
