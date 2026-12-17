@@ -2,7 +2,7 @@
 /* Ausschreibungs CRM von Plumplori. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent.
    fenster merkt sich, welches Seitenfenster offen ist, damit es nach jeder Änderung mit frischen Daten neu gezeichnet wird. */
 
-const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [], akte: null };
+const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [] };
 const akteVon = (id) => S.akten.find((k) => k.id === id);
 const auftragVon = (id) => S.daten && S.daten.auftraege.find((a) => a.id === id);
 // Was im Netz schon geht, nennt die Netlify Funktion in v1/ich (die Oberfläche ist oft früher online). Am Mac geht alles.
@@ -80,7 +80,7 @@ const ikon = (name) => svg("svg", { class: "ikon", viewBox: "0 0 24 24", "aria-h
 /* Regel: Nach einem Punkt beginnt der nächste Satz in einer neuen Zeile. Abkürzungen wie „z. B.“ oder „ca.“ trennen nicht. */
 const SATZ = /(?<=\.)(?<!\b(?:z|B|d|h|u|a|ggf|bzw|inkl|Nr|St|Dr|Abs|ca|vgl|Mio|Tsd|Std)\.)\s+(?=[A-ZÄÖÜ„"0-9])/;
 function zeilen(wurzel) {
-  for (const el of wurzel.querySelectorAll(".lead, .hinweis, .d-kopf p, .verlangt li, .akte-hinweis, .akte-leer, .ablage small, .stand > p, .leer-karte > p, .schritt p, .nw-liste p, .frist-zeile")) {
+  for (const el of wurzel.querySelectorAll(".lead, .hinweis, .d-kopf p, .verlangt li, .akte-leer, .ablage small, .stand > p, .leer-karte > p, .schritt p, .nw-liste p, .frist-zeile")) {
     const gang = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const treffer = [];
     while (gang.nextNode()) if (SATZ.test(gang.currentNode.data)) treffer.push(gang.currentNode);
@@ -704,8 +704,7 @@ const BAND_TEXT = { fertig: "fertig", laeuft: "läuft", ihr: "wartet auf euch", 
 function fliessband(reihe) {
   const zeile = (k) => {
     const b = bandStand(k), a = auftragVon(k.id), f = fristVon(k, a);
-    return h("button", { class: "band-zeile" + (k.id === S.akte ? " an" : ""), type: "button", title: "Bewerbung zeigen",
-      onclick: () => { S.akte = k.id; akten(); } },
+    return h("button", { class: "band-zeile", type: "button", title: "Bewerbung öffnen", onclick: () => akteFenster(k.id) },
       h("span", { class: "band-name" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", { class: "w-" + b.wer }, b.naechst)),
       h("span", { class: "band-punkte", role: "img", "aria-label": BAND.map(([s, n]) => n + " " + BAND_TEXT[b.st[s]]).join(", ") },
         BAND.map(([s, n]) => h("i", { class: "bp " + (b.st[s] || "offen"), title: n + ": " + BAND_TEXT[b.st[s]] }))),
@@ -853,7 +852,8 @@ function aktenReihe() {
   return [...S.akten].sort((x, y) => (arbeit(y) - arbeit(x)) || frist(x).localeCompare(frist(y)));
 }
 
-/* Rechte Hälfte: oben die Auswahl der Bewerbungen, darunter die gewählte Bewerbung mit ihren Zahlen und Spuren */
+/* Rechte Hälfte: das Fließband aller Bewerbungen. Ein Klick auf eine Zeile öffnet die Bewerbung als Fenster von rechts,
+   die Übersicht selbst bleibt dabei stehen (Martin 17.12.2026). */
 function akten() {
   automatikZeile();
   const reihe = aktenReihe();
@@ -864,20 +864,7 @@ function akten() {
       : "Noch keine Bewerbung. Öffne in der Liste einen Auftrag und drücke Bewerben. Dann entsteht der Ordner mit allen Unterlagen und das CRM füllt aus."));
     return zeilen($("akten"));
   }
-  if (!reihe.some((k) => k.id === S.akte)) S.akte = reihe[0].id;
-  const reiter = h("div", { class: "akte-reiter", role: "tablist", "aria-label": "Bewerbungen" }, reihe.map((k) => {
-    const zk = zaehlen(k.punkte);
-    // Abgesagt, verworfen oder Frist vorbei: kein Zähler, dort ist nichts mehr zu tun
-    const marke = claudeGesperrt(k) ? null : !k.geladen ? h("i", { class: "ihr", title: "Vergabeunterlagen fehlen" }, "!")
-      : zk.ihr ? h("i", { class: "ihr", title: zk.ihr + " braucht euch" }, zk.ihr)
-      : zk.claude + zk.entwurf ? h("i", { class: "claude", title: "Claude ist dran" }, zk.claude + zk.entwurf)
-      : h("i", { class: "fertig", title: "Alles fertig" }, ikon("haken"));
-    return h("button", { class: "akte-tab" + (k.id === S.akte ? " an" : ""), type: "button", role: "tab", "aria-selected": String(k.id === S.akte),
-      title: (auftragVon(k.id) || {}).titel || kurzTitel(k), onclick: () => { S.akte = k.id; akten(); } },
-      claudeDran(k) ? h("em", { class: "led laeuft", title: "Claude ist dran" }) : null, h("span", {}, kurzTitel(k)), marke);
-  }));
-  $("akten").replaceChildren(reihe.length > 1 ? fliessband(reihe) : "", reiter, akteKarte(akteVon(S.akte)));
-  zeilen($("akten"));
+  $("akten").replaceChildren(fliessband(reihe));
 }
 
 /* Firmendaten fürs Ausfüllen: je vollständiger, desto mehr füllt das CRM selbst. Nur auf Martins Mac. */
@@ -909,38 +896,11 @@ const pchip = (k, p) => {
 };
 // Punkte, die Claude bauen kann und die noch keinen offenen Auftrag haben: dafür gibt es den großen Knopf
 const nochZuBauen = (k) => k.punkte.filter((p) => spur(p) === "claude" && !offenBeiClaude(auftragZu(k, p)));
-const allesKnopf = (k, klein) => {
+const allesKnopf = (k) => {
   const n = nochZuBauen(k).length;
-  return n && netzKann("claude") && !claudeGesperrt(k) ? h("button", { class: "btn nur-admin" + (klein ? " klein" : ""), type: "button", onclick: () => claudeBauen(k.id) },
+  return n && netzKann("claude") && !claudeGesperrt(k) ? h("button", { class: "btn nur-admin", type: "button", onclick: () => claudeBauen(k.id) },
     ikon("funke"), n === 1 ? "Claude baut den Punkt" : "Claude macht alle " + n + " fertig") : null;
 };
-
-function akteKarte(k) {
-  const a = auftragVon(k.id);
-  const z = zaehlen(k.punkte);
-  const chips = (s) => k.punkte.filter((p) => spur(p) === s).map((p) => pchip(k, p));
-  const block = (s, extra) => z[s] ? h("div", { class: "spur " + s }, h("h5", {}, ikon(SPUR_IKON[s]), SPUR[s] + " · " + z[s]), h("div", { class: "pchips" }, chips(s)), extra) : null;
-  const knopf = allesKnopf(k, true);
-  return h("article", { class: "akte", "aria-label": kurzTitel(k) },
-    h("button", { class: "akte-kopf", type: "button", title: "Alle Punkte, Ordner und Notizen", onclick: () => akteFenster(k.id) },
-      h("div", { class: "akte-titel" }, h("b", {}, a ? a.titel : kurzTitel(k)), h("small", {}, [a && a.auftraggeber, k.vergabenummer].filter(Boolean).join(" · ") || k.ordner)),
-      a || k.frist_unterlagen ? fristZelle(fristVon(k, a)) : null),
-    k.punkte.length ? autoSatz(k) : null,
-    k.punkte.length ? fortschritt(k, z) : null,
-    mappeTeil(k),
-    // Oben in der Übersicht der Bewerbung (Martin 10.12.2026): was Claude gerade tut, mit Uhrzeit, dazu der Knopf mit der Zahl
-    // offener Punkte. Claude baut nur auf diesen Klick (Automatik aus), sonst steht da, wann Claude zuletzt fertig war.
-    claudeDran(k) ? claudeStatus(k) : null,
-    knopf ? h("div", { class: "spur-knopf nur-admin" }, knopf, h("small", {}, S.daten && S.daten.automatik && S.daten.automatik.an
-      ? "Claude legt Entwürfe zum Prüfen ab." : "Claude baut nur auf Klick und legt Entwürfe zum Prüfen ab.")) : claudeDran(k) ? null : letzterLauf(k),
-    // Leere Bewerbung: statt 1 Punkt mit Ablagefeld gleich erklären, warum die Unterlagen fehlen und wie ihr sie holt
-    k.geladen ? [block("entwurf"), block("claude"), block("ihr"), block("fertig")] : unterlagenFehlen(k),
-    h("div", { class: "akte-fuss" },
-      h("button", { class: "btn zweit klein", type: "button", onclick: () => akteFenster(k.id) }, "Alle Punkte und Notizen"),
-      k.geladen && netzKann("claude") && !claudeGesperrt(k) ? h("button", { class: "btn zweit klein nur-admin", type: "button", onclick: () => akteFenster(k.id, true) }, ikon("funke"), "Anfrage an Claude") : null,
-      h("button", { class: "btn zweit klein nur-lokal", type: "button", onclick: () => ordnerAuf(k.id) }, ikon("ordner"), "Ordner"),
-      k.unterlagen_link ? h("a", { class: "btn zweit klein", href: k.unterlagen_link, target: "_blank", rel: "noopener noreferrer" }, "Vergabeplattform", ikon("pfeil")) : null));
-}
 
 /* Leere Bewerbung (Martin 10.12.2026): sagen, warum die Unterlagen fehlen, den Weg in 3 Schritten zeigen und was schon
    bereitliegt. 0 Punkte darf nie wie fertig aussehen. Gesperrte Plattformen wie evergabe ruft das CRM nie selbst ab. */
@@ -1082,7 +1042,7 @@ function anfrageForm(k) {
 }
 
 /* Seitenfenster einer Bewerbung: Fortschritt, Claude, alle Punkte, Ordner, Unterlagen, Ausfüllhilfe, Arbeitsstand */
-function akteFenster(id, zurAnfrage) {
+function akteFenster(id) {
   const k = akteVon(id);
   if (!k) return schliessen();
   const a = auftragVon(id);
@@ -1095,14 +1055,14 @@ function akteFenster(id, zurAnfrage) {
       h("h2", {}, a ? a.titel : kurzTitel(k)),
       h("p", {}, [a && a.auftraggeber, f ? "Abgabe bis " + datum(f) + (f.length >= 16 ? " um " + f.slice(11, 16) + " Uhr" : "") : null].filter(Boolean).join(" · ") || k.ordner)),
     k.punkte.length ? h("div", { class: "d-sek balken-box" }, autoSatz(k), fortschritt(k, z)) : null,
+    // Was Claude gerade tut und der Knopf mit der Zahl offener Punkte, sonst wann Claude zuletzt fertig war
     claudeDran(k) ? claudeStatus(k) : null,
-    knopf ? h("div", { class: "d-aktionen" }, knopf) : null,
+    knopf ? h("div", { class: "d-aktionen" }, knopf) : claudeDran(k) ? null : letzterLauf(k),
     mappeTeil(k, true),
     anforderungenTeil(k),
     k.geladen ? null : h("div", { class: "d-sek" }, unterlagenFehlen(k)),
     k.geladen ? anfrageForm(k) : null,
     akteInhalt(k, a)), { art: "akte", id });
-  if (zurAnfrage && $("anfrage-text")) setTimeout(() => { $("anfrage-text").scrollIntoView({ block: "center", behavior: "smooth" }); $("anfrage-text").focus({ preventScroll: true }); }, 80);
 }
 
 /* Seitenfenster eines Punkts (Martin 10.12.2026): oben 1 Satz, was das ist, darunter groß der Stand mit genau 1 Handlung.
@@ -1372,11 +1332,12 @@ function einreichenTeil(k, p, s, d, haken) {
   const plattform = (schritte.find((x) => x.link) || {}).link;
   const abgabe = hoch.length && s !== "fertig" ? h("div", { class: "d-sek nur-lokal" }, h("h4", {}, "Abgabe"),
     h("p", { class: "hinweis" }, hoch.length + (hoch.length === 1 ? " Datei liegt" : " Dateien liegen") + " fertig im Ordner Hochladen.\nDer Knopf öffnet den Ordner und die Plattform."),
-    h("button", { class: "btn", type: "button", onclick: () => {
-      if (plattform) window.open(plattform, "_blank", "noopener,noreferrer");
-      akteAktion("/api/v1/akte/oeffnen", { id: k.id, bereich: "Hochladen" });
-    } }, ikon("ordner"), "Abgabe starten"),
-    h("button", { class: "textlink", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, datei: "Abgabeblatt.pdf" }) }, "Abgabeblatt", ikon("pfeil"))) : null;
+    h("div", { class: "d-aktionen" },
+      h("button", { class: "btn", type: "button", onclick: () => {
+        if (plattform) window.open(plattform, "_blank", "noopener,noreferrer");
+        ordnerAuf(k.id, "Hochladen");
+      } }, ikon("ordner"), "Abgabe starten"),
+      h("button", { class: "btn zweit", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, datei: "Abgabeblatt.pdf" }) }, "Abgabeblatt"))) : null;
   return [abgabe, standKarte(s, s === "fertig" ? "Eingereicht" : luecken.length ? "Noch nicht bereit" : "Bereit zum Einreichen",
       s === "fertig" ? "Das Angebot ist eingereicht." : luecken.length ? "Es fehlen noch " + und(luecken) + "."
         : "Alles ist vorbereitet.\nJetzt auf der Plattform hochladen und absenden.",
@@ -1738,7 +1699,7 @@ function bewerbenBlock(a) {
       h("p", { class: "akte-kurz" }, k.ordner, h("br"), z.fertig + " von " + k.punkte.length + " Punkten fertig"
         + (z.ihr ? ", " + z.ihr + " braucht euch" : "") + (z.claude ? ", " + z.claude + " baut Claude" : "")),
       h("div", { class: "d-aktionen" },
-        h("button", { class: "btn", type: "button", onclick: () => { S.akte = a.id; akten(); akteFenster(a.id); } }, "Zur Bewerbung"),
+        h("button", { class: "btn", type: "button", onclick: () => akteFenster(a.id) }, "Zur Bewerbung"),
         h("button", { class: "btn zweit nur-lokal", type: "button", onclick: () => ordnerAuf(a.id) }, ikon("ordner"), "Ordner öffnen")));
   }
   const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
@@ -1756,8 +1717,7 @@ function bewerbenBlock(a) {
     if (S.netz) { S.vorbereitet.delete(a.id); nachZeichnen(); }
     if (r) {
       toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
-      // Die neue Bewerbung steht danach rechts oben und ihr Fenster ist offen
-      S.akte = a.id;
+      // Die neue Bewerbung steht danach im Fließband und ihr Fenster ist offen
       await laden();
       if (akteVon(a.id)) akteFenster(a.id);
     } else { knopf.disabled = false; knopf.replaceChildren(...text()); }

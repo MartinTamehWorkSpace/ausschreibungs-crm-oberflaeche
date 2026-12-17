@@ -1,6 +1,6 @@
 /* Ausschreibungs CRM von Plumplori in der CI der Plumplori Website.
    Schwarz und dunkles Grün mit Lichtschein, Neongrün für Handlungen, Orange nur als feine Kontur wie der Ring um die Augen.
-   Wenige Kästen, nichts bewegt sich von selbst. Oben links das CRM, rechts das automatische Ausfüllen, beide gleich groß. */
+   Wenige Kästen, nichts bewegt sich von selbst. Oben links das CRM, rechts das automatische Ausfüllen. Einzelheiten öffnen als Fenster von rechts. */
 :root {
   --nacht: #030806; --tief: #06110b; --flaeche: #0a1a11; --flaeche-2: #0e2318;
   --gruen: #3df08f; --neon: #45ff9a; --gruen-2: #22c472; --gruen-tief: #0f5a35;
@@ -90,8 +90,8 @@ em { font-style: normal; color: var(--gruen); }
 
 main.wrap { padding-top: 22px; padding-bottom: 48px; }
 
-/* Bühne: links das CRM, rechts das automatische Ausfüllen, gleich breit und gleich hoch */
-.buehne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-bottom: 20px; align-items: stretch; }
+/* Bühne: links das CRM mit der Karte, etwas breiter, rechts das Fließband der Bewerbungen, beide gleich hoch */
+.buehne { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; margin-bottom: 20px; align-items: stretch; }
 .haelfte { position: relative; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 24px 26px 26px; border-radius: var(--r); background: var(--glas); border: 1px solid var(--rand); box-shadow: var(--tiefe), var(--ring); isolation: isolate; }
 .haelfte::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: radial-gradient(60% 40% at 10% 0%, rgba(31,179,107,.14), transparent 70%); }
 .haelfte.auto::before { background: radial-gradient(70% 45% at 90% 0%, rgba(61,240,143,.2), transparent 70%); }
@@ -118,9 +118,9 @@ main.wrap { padding-top: 22px; padding-bottom: 48px; }
 .tile.schnell .n { color: var(--neon); text-shadow: 0 0 18px var(--gruen-glow); }
 
 /* Karte und Bundesländer */
-.karte-zeile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.karte-zeile { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; align-items: center; }
 .karte { min-height: 360px; display: grid; place-items: center; }
-.karte svg { width: 100%; height: 100%; max-height: 470px; overflow: visible; }
+.karte svg { width: 100%; height: 100%; max-height: 560px; overflow: visible; }
 .karte svg > g:first-child { filter: drop-shadow(0 12px 16px rgba(0,0,0,.65)) drop-shadow(0 0 22px rgba(61,240,143,.12)); }
 .land { fill: #10271b; stroke: rgba(61,240,143,.5); stroke-width: 1; cursor: pointer; transition: fill .2s; }
 .land:hover { fill: #1a4632; }
@@ -205,26 +205,8 @@ button.auto-zahl:hover { background: rgba(61,240,143,.08); }
 .auto-zahl b.voll { color: var(--gelb); }
 .auto-zahl small { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 
-/* Bewerbungen: oben die Auswahl, darunter die gewählte Bewerbung mit ihren Spuren */
+/* Bewerbungen: das Fließband, die einzelne Bewerbung öffnet als Fenster von rechts */
 .akten { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-/* Alle Bewerbungen sichtbar als gleich große Kacheln im selben 2 Spalten Raster wie die Punkte darunter */
-.akte-reiter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.akte-tab { display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 8px 0 14px; border-radius: 12px; font-size: 12.5px; font-weight: 600; text-align: left; color: var(--text-2); border: 1px solid var(--linie-2); background: var(--mulde); transition: color .2s, border-color .2s, box-shadow .2s; }
-.akte-tab span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.akte-tab:hover { color: var(--text); border-color: var(--rand-2); }
-.akte-tab.an { color: var(--neon); border-color: var(--rand-stark); background: rgba(61,240,143,.1); box-shadow: var(--ring-an); }
-.akte-tab i { flex: none; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; border-radius: 11px; font-style: normal; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); background: var(--linie-2); }
-.akte-tab i.ihr { color: #1d1500; background: var(--gelb); }
-.akte-tab i.claude { color: #02130a; background: var(--neon); }
-.akte-tab i.fertig { color: #02130a; background: var(--gruen); }
-.akte-tab .led { width: 7px; height: 7px; }
-.akte { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; border-radius: 18px; background: var(--mulde); border: 1px solid var(--linie-2); }
-.akte-kopf { display: flex; align-items: flex-start; gap: 14px; width: 100%; text-align: left; }
-.akte-titel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.akte-titel b { font-size: 15.5px; font-weight: 620; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.akte-kopf:hover .akte-titel b { color: var(--neon); }
-.akte-titel small { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.akte-kopf .frist { flex: none; text-align: right; }
 .balken { display: flex; gap: 2px; height: 8px; border-radius: 5px; overflow: hidden; background: var(--linie); }
 .balken i { display: block; height: 100%; }
 .b-fertig { background: var(--gruen); box-shadow: 0 0 10px var(--gruen-glow); }
@@ -236,13 +218,6 @@ button.auto-zahl:hover { background: rgba(61,240,143,.08); }
 .auto-satz { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: 13px; color: var(--text-2); }
 .auto-satz b { font-size: 15px; font-weight: 700; color: var(--neon); font-variant-numeric: tabular-nums; }
 .auto-satz span { margin-left: auto; font-size: 11.5px; font-weight: 650; color: var(--gelb); }
-.spur { display: flex; flex-direction: column; gap: 8px; }
-.spur h5 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
-.spur h5 .ikon { font-size: 14px; }
-.spur.claude h5 { color: var(--neon); }
-.spur.entwurf h5 { color: var(--entwurf); }
-.spur.ihr h5 { color: var(--gelb); }
-.spur.fertig h5 { color: var(--gruen); }
 /* Punkte als gleich große Kacheln in 2 Spalten, lange Namen laufen über 2 Zeilen */
 .pchips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pchip { display: flex; align-items: center; gap: 10px; min-width: 0; height: 54px; padding: 0 14px 0 12px; border-radius: 12px; font-size: 12.5px; font-weight: 550; line-height: 1.35; text-align: left; color: var(--text); background: rgba(14,35,24,.75); border: 1px solid var(--rand); transition: color .2s, border-color .2s, box-shadow .2s; }
@@ -264,8 +239,6 @@ button.auto-zahl:hover { background: rgba(61,240,143,.08); }
 .cl-marke.st-fehler { color: var(--rot); border-color: rgba(255,107,107,.45); background: var(--rot-weich); }
 .cl-marke.st-fertig { color: var(--gruen); border-color: var(--rand-2); }
 .cl-marke.st-zurueck, .cl-marke.st-uebersprungen { color: var(--text-3); border-color: var(--linie-2); }
-.spur-knopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
-.spur-knopf small { font-size: 11.5px; color: var(--text-3); }
 .claude-laeuft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border-radius: 14px; background: rgba(61,240,143,.08); border: 1px solid var(--rand-2); font-size: 13px; }
 .cl-text { flex: 1; min-width: 0; line-height: 1.5; white-space: pre-line; }
 .claude-laeuft small { font-size: 11.5px; color: var(--text-3); }
@@ -273,8 +246,6 @@ button.auto-zahl:hover { background: rgba(61,240,143,.08); }
 .claude-laeuft > .ikon, .cl-fertig > .ikon { font-size: 16px; color: var(--neon); }
 .cl-fertig { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--linie-2); font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-line; }
 .cl-fertig > .ikon { margin-top: 2px; }
-.akte-hinweis { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); }
-.akte-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; padding-top: 4px; }
 .akte-leer { margin: 0; padding: 28px 20px; border-radius: 18px; text-align: center; font-size: 13.5px; line-height: 1.6; color: var(--text-2); border: 1px dashed var(--rand); }
 
 /* Ablage für Dokumente: hineinziehen oder klicken */
@@ -612,19 +583,18 @@ body.mitarbeiter .nur-admin, body.netz .nur-lokal { display: none; }
 body.mitarbeiter .geld { visibility: hidden; }
 
 /* Fließband (PRD 19): 1 Zeile je Bewerbung, 6 Stationen als Punkte, darunter der nächste Schritt */
-.band { display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 10px; border-radius: 16px; background: var(--mulde); border: 1px solid var(--linie-2); }
-.band-kopf { display: grid; grid-template-columns: minmax(0, 1fr) 252px 92px; align-items: end; gap: 4px 12px; padding: 0 6px 6px; }
+.band { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 10px; border-radius: 16px; background: var(--mulde); border: 1px solid var(--linie-2); }
+.band-kopf { display: grid; grid-template-columns: minmax(0, 1fr) 228px 88px; align-items: end; gap: 4px 12px; padding: 0 6px 6px; }
 .band-titel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .band-kopf b { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gruen); }
 .band-kopf small { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-legende { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
 .band-legende em { font-size: 8.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; text-align: center; color: var(--text-3); }
-.band-zeile { display: grid; grid-template-columns: minmax(0, 1fr) 252px 92px; align-items: center; gap: 12px; width: 100%; padding: 9px 6px; border-radius: 12px; text-align: left; border: 1px solid transparent; transition: background .2s, border-color .2s; }
+.band-zeile { display: grid; grid-template-columns: minmax(0, 1fr) 228px 88px; align-items: center; gap: 12px; width: 100%; padding: 10px 6px; border-radius: 12px; text-align: left; border: 1px solid transparent; transition: background .2s, border-color .2s; }
 .band-zeile:hover { background: rgba(61,240,143,.05); border-color: var(--linie-2); }
-.band-zeile.an { background: rgba(61,240,143,.08); border-color: var(--rand-2); }
 .band-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.band-name b { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.band-zeile.an .band-name b, .band-zeile:hover .band-name b { color: var(--neon); }
+.band-name b { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.band-zeile:hover .band-name b { color: var(--neon); }
 .band-name small { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-name small.w-ihr { color: var(--gelb); }
 .band-name small.w-auto { color: var(--neon); }
@@ -770,11 +740,6 @@ body.mitarbeiter .geld { visibility: hidden; }
   .az span { font-size: 8.5px; letter-spacing: .06em; }
   .az b { font-size: 24px; }
   .az small { font-size: 10.5px; white-space: normal; }
-  .akte { gap: 12px; padding: 14px 12px; }
-  .akte-kopf { flex-direction: column; gap: 6px; }
-  .akte-kopf .frist { text-align: left; }
-  .akte-reiter { gap: 6px; }
-  .akte-tab { height: 38px; padding: 0 6px 0 11px; font-size: 12px; }
   .automatik { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); padding: 12px; }
   .auto-text { grid-column: 2 / -1; }
   .automatik > :nth-child(3) { grid-column: 2; }
