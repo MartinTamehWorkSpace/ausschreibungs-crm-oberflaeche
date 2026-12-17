@@ -1239,9 +1239,37 @@ function preisTeil(k, p, s, d) {
 }
 
 // Unterschrift in Textform: 1 Klick am Mac setzt Ort, Datum und Name überall, nie Claude und nie das Netz
+/* Freigabe online (PRD 20): Die erklärende Person gibt mit ihrem Konto frei, der Mac setzt ihre Unterschrift. Online steht nur
+   der Stand, nie der Name. Nach dem Klick zeigt die Karte 5 Minuten „gesendet“, denn der Mac holt Aufgaben im Minutentakt. */
+const FREIGABE_WARTEN = 5 * 60 * 1000;
+function freigabeTeil(k, s) {
+  const f = k.freigabe;
+  if (!f || !netzKann("freigabe")) return standKarte(s, s === "fertig" ? "Unterschrieben" : "Noch nicht unterschrieben", "Unterschreiben geht nur auf Martins Mac.");
+  if (f.stand === "gesetzt") return standKarte("fertig", "Freigegeben am " + f.datum,
+    "Die Unterschrift steht" + (f.zeit ? " seit " + f.zeit + " Uhr" : "") + " in allen Formularen.\nZurücknehmen geht nur am Mac.");
+  if (f.stand !== "offen") return standKarte(s, "Noch keine Freigabe möglich",
+    f.stand === "preis" ? "Erst trägt Martin am Mac den Preis ein." : "Am Mac fehlt unter Firma die erklärende Person.");
+  const gesendet = S.freigegeben && Date.now() - (S.freigegeben.get(k.id) || 0) < FREIGABE_WARTEN;
+  if (gesendet) return standKarte("claude", "Freigabe gesendet",
+    "Der Mac setzt die Unterschrift in 1 bis 3 Minuten.\nSteht sie danach nicht, hat der Mac abgelehnt: Freigeben kann nur die erklärende Person mit ihrem eigenen Konto.");
+  const ja = h("input", { type: "checkbox", id: "freigabe-ja" });
+  const knopf = h("button", { class: "btn", type: "button", disabled: true, onclick: async () => {
+    ja.checked = false;
+    knopf.disabled = true;
+    (S.freigegeben = S.freigegeben || new Map()).set(k.id, Date.now());
+    const r = await akteAktion("/api/v1/akte/freigabe", { id: k.id });
+    if (r) wartet(r, "Freigabe");
+    else { S.freigegeben.delete(k.id); nachZeichnen(); }
+  } }, ikon("haken"), "Freigeben und unterschreiben");
+  ja.addEventListener("change", () => { knopf.disabled = !ja.checked; });
+  return standKarte(s, "Bereit zur Freigabe",
+    "Nur die erklärende Person gibt frei, mit ihrem eigenen Konto.\nDer Mac setzt dann Ort, Datum und Namen in alle Formulare.",
+    h("label", { class: "erkl" }, ja, h("span", {}, "Ich habe das Angebot geprüft und erkläre es für die Firma.")), knopf);
+}
+
 function unterschriftTeil(k, p, s, d) {
   const u = k.unterschrift;
-  if (!u) return [standKarte(s, s === "fertig" ? "Unterschrieben" : "Noch nicht unterschrieben", S.netz ? "Unterschreiben geht nur auf Martins Mac." : p.hinweis)];
+  if (!u) return [S.netz ? freigabeTeil(k, s) : standKarte(s, s === "fertig" ? "Unterschrieben" : "Noch nicht unterschrieben", p.hinweis)];
   const preisFehlt = /Preis/.test(p.fehlt || "");
   const klick = async (setzen) => {
     if (await akteAktion("/api/v1/akte/unterschrift", { id: k.id, setzen })) toast(setzen
@@ -1418,6 +1446,7 @@ function nachZeichnen() {
   if ($("drawer").contains(fokus) && (fokus.tagName === "TEXTAREA" || (fokus.tagName === "INPUT" && !/checkbox|file/.test(fokus.type)))) return;
   // Angefangene Wünsche an Claude oder einen eingetragenen Link nicht durch einen Neuaufbau verlieren
   if ([...$("drawer").querySelectorAll(".wunsch textarea, .anfrage textarea, .link-form input")].some((x) => x.value.trim())) return;
+  if ($("freigabe-ja") && $("freigabe-ja").checked) return; // der gesetzte Haken vor der Freigabe bleibt stehen
   const y = $("drawer").scrollTop;
   if (f.art === "akte") akteFenster(f.id);
   else if (f.art === "punkt") punktFenster(f.id, f.punkt);
