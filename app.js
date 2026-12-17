@@ -1367,7 +1367,17 @@ function einreichenTeil(k, p, s, d, haken) {
   const und = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l[l.length - 1] : l.join("");
   const frist = d.find((x) => /^Frist:/.test(x.text));
   const schritte = d.filter((x) => x.schritt);
-  return [standKarte(s, s === "fertig" ? "Eingereicht" : luecken.length ? "Noch nicht bereit" : "Bereit zum Einreichen",
+  // Ist nichts mehr offen, liegen genau die Dateien für die Plattform im Ordner Hochladen: 1 Klick öffnet Ordner und Plattform
+  const hoch = (k.mappe && k.mappe.hochladen) || [];
+  const plattform = (schritte.find((x) => x.link) || {}).link;
+  const abgabe = hoch.length && s !== "fertig" ? h("div", { class: "d-sek nur-lokal" }, h("h4", {}, "Abgabe"),
+    h("p", { class: "hinweis" }, hoch.length + (hoch.length === 1 ? " Datei liegt" : " Dateien liegen") + " fertig im Ordner Hochladen.\nDer Knopf öffnet den Ordner und die Plattform.\nDort alle Dateien auf einmal hineinziehen."),
+    h("button", { class: "btn", type: "button", onclick: () => {
+      if (plattform) window.open(plattform, "_blank", "noopener,noreferrer");
+      akteAktion("/api/v1/akte/oeffnen", { id: k.id, bereich: "Hochladen" });
+    } }, ikon("ordner"), "Abgabe starten"),
+    h("button", { class: "textlink", type: "button", onclick: () => akteAktion("/api/v1/akte/oeffnen", { id: k.id, datei: "Abgabeblatt.pdf" }) }, "Abgabeblatt", ikon("pfeil"))) : null;
+  return [abgabe, standKarte(s, s === "fertig" ? "Eingereicht" : luecken.length ? "Noch nicht bereit" : "Bereit zum Einreichen",
       s === "fertig" ? "Das Angebot ist eingereicht." : luecken.length ? "Es fehlen noch " + und(luecken) + "."
         : "Alles ist vorbereitet.\nJetzt auf der Plattform hochladen und absenden.",
       s === "fertig" ? h("button", { class: "btn zweit", type: "button", onclick: () => haken(false) }, "Wieder öffnen")
