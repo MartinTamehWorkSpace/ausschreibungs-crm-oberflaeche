@@ -1894,7 +1894,8 @@ function neuFormular() {
 
 /* ---------- Befehle an Claude: gesprochen oder geschrieben, nur im Dashboard auf Martins Mac ---------- */
 const CL = { z: null, zeichen: null };
-const CL_STATUS = { laeuft: "arbeitet", fertig: "fertig", fehler: "Fehler", abgebrochen: "abgebrochen" };
+const CL_STATUS = { session: "liegt bei der Session", laeuft: "arbeitet", fertig: "fertig", fehler: "Fehler", abgebrochen: "abgebrochen" };
+const CL_WARTE = { session: "Geht an die Session am Mac. Nimmt sie ihn in 2 Minuten nicht, arbeitet Claude im CRM.", laeuft: "Claude arbeitet …" };
 const PLATZHALTER = "Sag oder schreib Claude, was zu tun ist, zum Beispiel: Leg für Forst die Bewerbung an";
 
 async function claudeSenden(text, neu) {
@@ -1908,13 +1909,13 @@ async function claudeSenden(text, neu) {
 }
 
 function claudeEintrag(b) {
-  const stopp = b.status === "laeuft" ? h("button", { class: "x", type: "button", onclick: async () => {
+  const stopp = CL_WARTE[b.status] ? h("button", { class: "x", type: "button", onclick: async () => {
     try { await api("/api/v1/claude", { stopp: b.nr }); claudeAktualisieren(); } catch (e) { toast(e.message); } } }, "Stopp") : null;
   return h("li", { class: "cl " + b.status },
     h("p", { class: "cl-frage" }, b.frage),
     b.schritte.length ? h("ol", { class: "cl-schritte" }, b.schritte.map((s) => h("li", {}, s))) : null,
-    b.antwort ? h("p", { class: "cl-antwort" }, b.antwort) : b.status === "laeuft" ? h("p", { class: "cl-antwort warte" }, "Claude arbeitet …") : null,
-    h("small", {}, (CL_STATUS[b.status] || b.status) + " · " + (b.zeit || "").slice(11, 16), stopp));
+    b.antwort ? h("p", { class: "cl-antwort" }, b.antwort) : CL_WARTE[b.status] ? h("p", { class: "cl-antwort warte" }, CL_WARTE[b.status]) : null,
+    h("small", {}, (CL_STATUS[b.status] || b.status) + (b.quelle === "session" ? " · Session" : "") + " · " + (b.zeit || "").slice(11, 16), stopp));
 }
 
 /* Aufträge an Claude je Bewerbung (auftraege.py): was baut, was wartet, was zuletzt fertig wurde, mit Grund und Zurückziehen */
