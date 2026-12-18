@@ -309,6 +309,7 @@ button.chip:hover { border-color: var(--rand-stark); }
 .titel .t span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titel small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .neu-badge { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: .1em; color: #02130a; background: var(--neon); box-shadow: 0 0 12px var(--gruen-glow); }
+.wahl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .tempo-badge { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; color: var(--neon); border: 1px solid var(--rand-stark); background: rgba(61,240,143,.1); vertical-align: 1px; }
 .pruef-badge { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; border: 1px solid; }
 .pruef-badge.gruen, .pruef-kopf.gruen { color: var(--gruen); border-color: var(--rand-stark); background: rgba(61,240,143,.1); }

@@ -2,7 +2,7 @@
 /* Ausschreibungs CRM von Plumplori. Spricht nur mit dem eigenen Server (/api/v1), alle Texte als textContent.
    fenster merkt sich, welches Seitenfenster offen ist, damit es nach jeder Änderung mit frischen Daten neu gezeichnet wird. */
 
-const S = { daten: null, karte: null, tab: "schnell", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [] };
+const S = { daten: null, karte: null, tab: "vorauswahl", stufe: null, schwerpunkt: null, vorgabe: null, plattform: null, land: null, ort: null, such: "", limit: 80, fenster: null, sort: null, akten: [] };
 const akteVon = (id) => S.akten.find((k) => k.id === id);
 const auftragVon = (id) => S.daten && S.daten.auftraege.find((a) => a.id === id);
 // Was im Netz schon geht, nennt die Netlify Funktion in v1/ich (die Oberfläche ist oft früher online). Am Mac geht alles.
@@ -289,6 +289,7 @@ async function laden() {
 /* ---------- Auswahl je Reiter ---------- */
 function imReiter(a, tab) {
   switch (tab) {
+    case "vorauswahl": return a.stufe === "neu" && !!a.vorauswahl;
     case "schnell": return a.stufe === "neu" && !!a.schnell;
     case "passend": return a.stufe === "neu" && !a.ausschluss && !a.nur_vorgabe && a.gesamt >= 60;
     case "neu": return a.neu && !a.ausschluss && !a.nur_vorgabe;
@@ -317,7 +318,7 @@ function zeichnen() {
   const summe = (l) => l.reduce((s, a) => s + (a.volumen || 0), 0);
   const passend = A.filter((a) => imReiter(a, "passend"));
   const schnell = A.filter((a) => imReiter(a, "schnell"));
-  const neu = A.filter((a) => imReiter(a, "neu"));
+  const vorauswahl = A.filter((a) => imReiter(a, "vorauswahl"));
   const aktiv = A.filter((a) => AKTIV.includes(a.stufe));
   const gewonnen = A.filter((a) => GEWONNEN.includes(a.stufe));
   const bezahlt = A.filter((a) => a.stufe === "bezahlt");
@@ -328,9 +329,9 @@ function zeichnen() {
     h("h3", {}, ziel === "schnell" ? ikon("blitz") : null, titel),
     h("div", { class: "zahl" }, h("div", { class: "n" }, liste.length), h("div", { class: "v geld" }, "ca. " + kurzEuro(summe(liste)))));
   $("tiles").replaceChildren(
+    tile("Vorauswahl", vorauswahl, "Passt sicher, Frist reicht: nur noch bestätigen", "vorauswahl"),
     tile("Schnellgeld", schnell, "In 1 Woche übergeben, ohne Termine vor Ort", "schnell"),
     tile("Passend offen", passend, "Score ab 60, noch nicht bearbeitet", "passend"),
-    tile("Neu", neu, "In den letzten 2 Tagen veröffentlicht", "neu"),
     tile("In Arbeit", aktiv, "Vorgemerkt bis beantwortet", "pipeline"),
     tile("Gewonnen", gewonnen, "Projekt, Umsetzung, übergeben", "pipeline"),
     tile("Bezahlt", bezahlt, "Auf dem Konto", "pipeline"));
@@ -343,7 +344,7 @@ function zeichnen() {
       h("div", { class: "zahl" }, h("div", { class: "n" }, l.length), h("div", { class: "v geld" }, l.length ? "ca. " + kurzEuro(summe(l)) : "0 €")));
   }));
 
-  const tabs = [["schnell", "Schnellgeld", "blitz"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
+  const tabs = [["vorauswahl", "Vorauswahl"], ["schnell", "Schnellgeld", "blitz"], ["passend", "Passend"], ["neu", "Neu"], ["pipeline", "Pipeline"], ["alle", "Alle"], ["plattformen", "Plattformen"], ["aussortiert", "Aussortiert"]];
   $("tabs").replaceChildren(...tabs.map(([id, name, bild]) => {
     const z = id === "plattformen" ? new Set(A.map((a) => a.plattform)).size : A.filter((a) => imReiter(a, id)).length;
     return h("button", { class: "tab" + (!S.stufe && S.tab === id ? " aktiv" : ""), role: "tab", type: "button",
@@ -380,7 +381,9 @@ function zeichnen() {
   $("liste").replaceChildren(...liste.slice(0, S.limit).map(zeile), ...[mehr].flat());
   $("leer").hidden = liste.length > 0;
   $("leer").textContent = S.vorgabe ? "Zu dieser Vorgabe gibt es in den letzten " + S.daten.tage + " Tagen noch keinen Auftrag. Jeder neue Abruf prüft sie automatisch mit."
-    : S.tab === "neu" ? "In den letzten 2 Tagen ist nichts Passendes dazugekommen." : "Keine Aufträge mit diesem Filter.";
+    : S.tab === "neu" ? "In den letzten 2 Tagen ist nichts Passendes dazugekommen."
+    : S.tab === "vorauswahl" ? "Gerade wartet nichts auf deine Bestätigung.\nSobald ein Auftrag sicher passt, steht er hier."
+    : "Keine Aufträge mit diesem Filter.";
   $("fuss").textContent = S.daten.gelesen.toLocaleString("de-DE") + " Dienstleistungsmeldungen der letzten " + S.daten.tage +
     " Tage gelesen, " + A.length + " relevant. Quellen: Datenservice Öffentlicher Einkauf des Bundes (alle angeschlossenen Vergabeplattformen) und service.bund.de. Volumen mit „ca.“ ist geschätzt.";
 }
@@ -471,6 +474,16 @@ function fristZelle(a) {
   return h("div", { class: "frist" + k }, datum(a.frist), h("small", {}, t < 0 ? "abgelaufen" : t === 0 ? "heute" : "noch " + t + " Tage"));
 }
 
+// Vorauswahl: bestätigen legt die Bewerbung an und füllt aus, „Passt nicht“ verwirft. Der Klick öffnet nicht den Auftrag.
+function wahlKnoepfe(a) {
+  if (S.netz && !netzKann("akte")) return null;
+  if (S.vorbereitet && S.vorbereitet.has(a.id)) return h("div", { class: "wahl" }, h("small", {}, "Beauftragt, Martins Mac bereitet vor"));
+  const ja = h("button", { class: "btn klein", type: "button" }, "Bestätigen und ausfüllen");
+  ja.addEventListener("click", (e) => { e.stopPropagation(); bewerben(a, ja); });
+  return h("div", { class: "wahl nur-admin", onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, ja,
+    h("button", { class: "btn klein zweit", type: "button", onclick: () => speichern(a.id, "stufe", "verworfen") }, "Passt nicht"));
+}
+
 function zeile(a) {
   const sc = h("div", { class: "score" }, h("b", {}, a.gesamt));
   sc.style.setProperty("--p", a.gesamt);
@@ -483,7 +496,8 @@ function zeile(a) {
       h("small", {}, a.schnell ? h("span", { class: "tempo-badge", title: "In 1 Woche übergeben, ohne Termine vor Ort" }, ikon("blitz"), "ca. " + a.arbeitstage + " Arbeitstage") : null,
         akteVon(a.id) ? h("span", { class: "tempo-badge", title: "Bewerbung läuft, Ordner ist angelegt" }, ikon("ordner"), "Bewerbung") : null,
         pruefMarke(a),
-        [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle)),
+        [a.auftraggeber, a.ort].filter(Boolean).join(", ") || a.quelle),
+      !S.stufe && S.tab === "vorauswahl" ? wahlKnoepfe(a) : null),
     h("div", {}, h("span", { class: "chip" + (a.ausschluss ? " aus" : "") }, a.ausschluss || a.schwerpunkt)),
     balken(a.fit, "Portfolio Fit"),
     balken(a.umsetzung, "Technische Umsetzung"),
@@ -1714,6 +1728,24 @@ function pruefBlock(a) {
     h("div", { class: "d-aktionen nur-admin" }, knopf));
 }
 
+// Bewerbung anlegen lassen: im Auftrag mit Link und Kurzname, in der Vorauswahl mit 1 Klick
+async function bewerben(a, knopf, link = "", kurzname = "") {
+  const vorher = [...knopf.childNodes];
+  knopf.disabled = true;
+  knopf.textContent = S.netz ? "Wird beauftragt …" : "Lade Unterlagen …";
+  // Online erst merken, dann senden: akteAktion zeichnet neu und soll dann schon „Beauftragt“ zeigen
+  if (S.netz) (S.vorbereitet = S.vorbereitet || new Set()).add(a.id);
+  const r = await akteAktion("/api/v1/akte", { id: a.id, link, kurzname });
+  if (r && wartet(r, "Bewerbung vorbereiten")) return;
+  if (S.netz) { S.vorbereitet.delete(a.id); nachZeichnen(); }
+  if (r) {
+    toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
+    // Die neue Bewerbung steht danach im Fließband und ihr Fenster ist offen
+    await laden();
+    if (akteVon(a.id)) akteFenster(a.id);
+  } else { knopf.disabled = false; knopf.replaceChildren(...vorher); }
+}
+
 function bewerbenBlock(a) {
   const k = akteVon(a.id);
   // Online bereitet Martins Mac die Bewerbung vor (Martin 10.12.2026), solange die Netlify Funktion das schon kann
@@ -1734,23 +1766,9 @@ function bewerbenBlock(a) {
   const auto = FREI.test(plattformLink(a) || "") && !(a.pruefung && a.pruefung.ampel === "offen");
   const link = h("input", { placeholder: "Link zur Ausschreibung auf der Vergabeplattform", maxlength: "600" });
   const kurz = h("input", { placeholder: "Kurzname für den Ordner, zum Beispiel Museumsführer Forst", maxlength: "60" });
-  const text = () => [ikon("ordner"), S.netz ? "Bewerbung vorbereiten lassen" : "Bewerben: Ordner anlegen und Unterlagen laden"];
-  const knopf = h("button", { class: "btn", type: "button" }, ...text());
-  knopf.addEventListener("click", async () => {
-    knopf.disabled = true;
-    knopf.textContent = S.netz ? "Wird beauftragt …" : "Lade Unterlagen …";
-    // Online erst merken, dann senden: akteAktion zeichnet das Fenster neu und soll dann schon „Beauftragt“ zeigen
-    if (S.netz) (S.vorbereitet = S.vorbereitet || new Set()).add(a.id);
-    const r = await akteAktion("/api/v1/akte", { id: a.id, link: link.value.trim(), kurzname: kurz.value.trim() });
-    if (r && wartet(r, "Bewerbung vorbereiten")) return;
-    if (S.netz) { S.vorbereitet.delete(a.id); nachZeichnen(); }
-    if (r) {
-      toast(r.geladen ? "Ordner angelegt, " + r.formulare + " Formulare zum Ausfüllen" : r.hinweis);
-      // Die neue Bewerbung steht danach im Fließband und ihr Fenster ist offen
-      await laden();
-      if (akteVon(a.id)) akteFenster(a.id);
-    } else { knopf.disabled = false; knopf.replaceChildren(...text()); }
-  });
+  const knopf = h("button", { class: "btn", type: "button" }, ikon("ordner"),
+    S.netz ? "Bewerbung vorbereiten lassen" : "Bewerben: Ordner anlegen und Unterlagen laden");
+  knopf.addEventListener("click", () => bewerben(a, knopf, link.value.trim(), kurz.value.trim()));
   return h("div", { class: "d-sek nur-admin" }, h("h4", {}, "Bewerbung"),
     S.netz ? h("p", { class: "hinweis" }, "Martins Mac legt den Ordner an, lädt die Unterlagen und füllt alle Formulare aus.\nIst die Automatik an, baut Claude danach alles Baubare.") : null,
     h("p", { class: "hinweis" }, auto ? "Die Unterlagen lädt das CRM selbst von der Plattform." :
